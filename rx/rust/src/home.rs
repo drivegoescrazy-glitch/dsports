@@ -597,6 +597,10 @@ pub fn card_art(out: &mut Vec<Cmd>, ctx: &Ctx, app: &crate::model::AppEntry, rad
 
 /// The moving part: just the card row.
 pub fn build_cards(out: &mut Vec<Cmd>, ctx: &Ctx, state: &State) {
+    // The 3DS home draws its own screens; there is no card row to move.
+    if state.mode == crate::model::Mode::ThreeDs {
+        return;
+    }
     if state.dual {
         cards(out, ctx, state, 148.0, 372.0);
     } else {
@@ -607,6 +611,10 @@ pub fn build_cards(out: &mut Vec<Cmd>, ctx: &Ctx, state: &State) {
 /// The static part: top bar, panel and the dual-screen widgets. Rasterised
 /// into a cached layer, because none of it moves while the row is easing.
 pub fn build_chrome(out: &mut Vec<Cmd>, ctx: &Ctx, state: &State) {
+    if state.mode == crate::model::Mode::ThreeDs {
+        crate::handheld::screens(out, ctx, state);
+        return;
+    }
     top_bar(out, ctx, state);
     if state.dual {
         crate::dual::stack(out, ctx, state, 528.0, 1046.0);
@@ -623,6 +631,10 @@ pub fn build_foreground(out: &mut Vec<Cmd>, ctx: &Ctx, state: &State) {
 
 /// Whole home screen. `dual` compresses the card row into the top half.
 pub fn build(out: &mut Vec<Cmd>, ctx: &Ctx, state: &State) {
+    if state.mode == crate::model::Mode::ThreeDs {
+        crate::handheld::build(out, ctx, state);
+        return;
+    }
     hero(out, ctx, state);
     top_bar(out, ctx, state);
     if state.dual {

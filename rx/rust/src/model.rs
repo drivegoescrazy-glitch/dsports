@@ -4,6 +4,31 @@
 use crate::pulse::{PulseHit, PulseState};
 use crate::scene::ImgId;
 
+/// Home style. `Cards` is the original coverflow launcher; `ThreeDs` is the
+/// 3DS-style HOME with a hero top screen and a software grid on the bottom.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Mode {
+    Cards,
+    ThreeDs,
+}
+
+impl Mode {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Mode::Cards => "cards",
+            Mode::ThreeDs => "3ds",
+        }
+    }
+
+    pub fn from_str(text: &str) -> Mode {
+        if text.trim().eq_ignore_ascii_case("3ds") {
+            Mode::ThreeDs
+        } else {
+            Mode::Cards
+        }
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Sort {
     Recent,
@@ -145,6 +170,8 @@ impl Default for StatusBar {
 pub enum Overlay {
     None,
     Settings,
+    /// Picking which games live on the 3DS bottom screen.
+    AddGames,
 }
 
 #[derive(Clone)]
@@ -156,6 +183,17 @@ pub struct State {
     pub status: StatusBar,
     /// Dual-screen layout: cards on top, PULSE + widgets below.
     pub dual: bool,
+    /// Home style: the original cards row or the 3DS-style dual screens.
+    pub mode: Mode,
+    /// In 3DS mode: a game has been opened and its widget menu is on the
+    /// bottom screen. Always false in the cards layout.
+    pub game_open: bool,
+    /// 3DS grid page and the picker page, both zero-based.
+    pub grid_page: usize,
+    pub add_page: usize,
+    /// Packages placed on the 3DS bottom screen, in the order they were added.
+    /// Empty means "everything installed" so the grid is never blank.
+    pub pinned: Vec<String>,
     /// Detected physical displays and which one the user calls the top panel.
     pub displays: Displays,
     /// PULSE underclocker state and detected hardware.
@@ -225,6 +263,11 @@ impl State {
             sort: Sort::Recent,
             status: StatusBar::default(),
             dual: false,
+            mode: Mode::Cards,
+            game_open: false,
+            grid_page: 0,
+            add_page: 0,
+            pinned: Vec::new(),
             displays: Displays::default(),
             pulse: PulseState::new(),
             overlay: Overlay::None,
@@ -255,6 +298,9 @@ impl State {
             .unwrap_or(0) as f32;
         self.scroll = pos;
         self.scroll_target = pos;
+        if self.mode == Mode::ThreeDs {
+            self.clamp_grid_selection();
+        }
     }
 
     /// Switches page, wrapping around, and focuses its first card.
@@ -268,6 +314,129 @@ impl State {
         }
         self.scroll = 0.0;
         self.scroll_target = 0.0;
+    }
+
+    /// Switches the home style. Opening a game or a picker never survives it.
+    pub fn set_mode(&mut self, mode: Mode) {
+        if self.mode == mode {
+            return;
+        }
+        self.mode = mode;
+        self.game_open = false;
+        self.overlay = Overlay::None;
+        self.grid_page = 0;
+        self.add_page = 0;
+        if mode == Mode::ThreeDs {
+            // The compact PULSE panel belongs to the cards dual-screen area.
+            self.pulse.bottom = false;
+            self.ensure_grid_selection();
+        }
+        self.persist = true;
+    }
+
+    /// Every app in the 3DS grid order: the pinned list, or everything while no
+    /// custom list has been saved yet.
+    pub fn grid_order(&self) -> Vec<usize> {
+        if self.pinned.is_empty() {
+            return (0..self.apps.len()).collect();
+        }
+        let mut out = Vec::with_capacity(self.pinned.len());
+        for package in &self.pinned {
+            if let Some(index) = self.apps.iter().position(|a| &a.package == package) {
+                out.push(index);
+            }
+        }
+        out
+    }
+
+    pub fn grid_apps(&self) -> Vec<usize> {
+        self.grid_order()
+    }
+
+    pub fn grid_page_count(&self) -> usize {
+        let len = self.grid_order().len();
+        (len + crate::handheld::PAGE_SIZE - 1) / crate::handheld::PAGE_SIZE
+    }
+
+    /// The picker lists every installed app, pinned or not, so a game that was
+    /// removed can always be added back.
+    pub fn add_order(&self) -> Vec<usize> {
+        (0..self.apps.len()).collect()
+    }
+
+    pub fn add_page_count(&self) -> usize {
+        let len = self.add_order().len();
+        ((len + crate::handheld::ADD_PAGE_SIZE - 1) / crate::handheld::ADD_PAGE_SIZE).max(1)
+    }
+
+    pub fn is_pinned(&self, package: &str) -> bool {
+        self.pinned.is_empty() || self.pinned.iter().any(|p| p == package)
+    }
+
+    /// Adds or removes one app from the bottom screen. The first edit seeds the
+    /// list with everything currently installed, so unticking is meaningful.
+    pub fn toggle_pin(&mut self, index: usize) {
+        let Some(package) = self.apps.get(index).map(|a| a.package.clone()) else {
+            return;
+        };
+        if self.pinned.is_empty() {
+            self.pinned = self.apps.iter().map(|a| a.package.clone()).collect();
+        }
+        if let Some(pos) = self.pinned.iter().position(|p| *p == package) {
+            self.pinned.remove(pos);
+        } else {
+            self.pinned.push(package);
+        }
+        self.persist = true;
+        self.add_page = self.add_page.min(self.add_page_count().saturating_sub(1));
+        self.clamp_grid_selection();
+    }
+
+    pub fn grid_shift(&mut self, delta: i32) {
+        let pages = self.grid_page_count() as i32;
+        let next = (self.grid_page as i32 + delta).clamp(0, pages - 1);
+        if next as usize != self.grid_page {
+            self.grid_page = next as usize;
+            if let Some(first) = self
+                .grid_order()
+                .get(self.grid_page * crate::handheld::PAGE_SIZE)
+                .copied()
+            {
+                self.selected = first;
+                self.sync_scroll();
+            }
+        }
+    }
+
+    fn clamp_grid_selection(&mut self) {
+        let order = self.grid_order();
+        if order.is_empty() {
+            self.grid_page = 0;
+            return;
+        }
+        if !order.contains(&self.selected) {
+            self.selected = order[0];
+        }
+        let pos = order.iter().position(|i| *i == self.selected).unwrap_or(0);
+        self.grid_page = pos / crate::handheld::PAGE_SIZE;
+        self.grid_page = self.grid_page.min(self.grid_page_count().saturating_sub(1));
+        self.sync_scroll();
+    }
+
+    fn ensure_grid_selection(&mut self) {
+        self.clamp_grid_selection();
+    }
+
+    /// The backdrop follows `scroll`; the 3DS hero follows `selected`, so the
+    /// two are snapped together instead of easing apart.
+    fn sync_scroll(&mut self) {
+        let pos = self
+            .visible()
+            .iter()
+            .position(|i| *i == self.selected)
+            .unwrap_or(0) as f32;
+        self.scroll = pos;
+        self.scroll_target = pos;
     }
 
     pub fn press(&mut self, x: f32, y: f32) {
@@ -320,6 +489,10 @@ impl State {
                 game.as_ref().map(|(label, pkg)| (label.as_str(), pkg.as_str())),
             );
             return self.pulse_outcome(hit);
+        }
+        // The 3DS home has its own screens, grid and widgets.
+        if self.mode == Mode::ThreeDs {
+            return self.three_ds_touch(x, y);
         }
         // In dual-screen mode the compact PULSE panel replaces the widgets in
         // the bottom screen area; the cards above keep working normally.
@@ -416,7 +589,143 @@ impl State {
         Outcome::None
     }
 
+    /// Input for the 3DS home. The grid, the game page and the add-games sheet
+    /// all live on the bottom screen; the top screen's buttons mirror the cards
+    /// top bar (PULSE and settings).
+    fn three_ds_touch(&mut self, x: f32, y: f32) -> Outcome {
+        use crate::handheld as hh;
+
+        if self.overlay == Overlay::Settings {
+            return self.settings_hit(x, y);
+        }
+        if self.overlay == Overlay::AddGames {
+            return self.add_games_hit(x, y);
+        }
+
+        let (px, py, pw, ph) = hh::power_rect();
+        if inside(x, y, px, py, pw, ph) {
+            self.pulse.open = true;
+            self.overlay = Overlay::None;
+            self.persist = true;
+            return Outcome::None;
+        }
+        let (gx, gy, gw, gh) = hh::gear_rect();
+        if inside(x, y, gx, gy, gw, gh) {
+            self.overlay = Overlay::Settings;
+            return Outcome::None;
+        }
+
+        if self.game_open {
+            let (hx, hy, hw, hh_h) = hh::home_chip_rect();
+            if inside(x, y, hx, hy, hw, hh_h) {
+                self.game_open = false;
+                return Outcome::None;
+            }
+            let (vx, vy, vw, vh) = hh::preview_rect();
+            if inside(x, y, vx, vy, vw, vh) {
+                if let Some(outcome) = self.launch_outcome() {
+                    return outcome;
+                }
+            }
+            return Outcome::None;
+        }
+
+        // Top-screen pill: open the game's widget page.
+        let (ox, oy, ow, oh) = hh::open_pill_rect();
+        if inside(x, y, ox, oy, ow, oh) {
+            if self.selected_app().is_some() {
+                self.game_open = true;
+            }
+            return Outcome::None;
+        }
+
+        // Footer and page controls.
+        let (ax, ay, aw, ah) = hh::add_button_rect();
+        if inside(x, y, ax, ay, aw, ah) {
+            self.overlay = Overlay::AddGames;
+            self.add_page = 0;
+            return Outcome::None;
+        }
+        let (lx, ly, lw, lh) = hh::prev_page_rect();
+        if inside(x, y, lx, ly, lw, lh) {
+            self.grid_shift(-1);
+            return Outcome::None;
+        }
+        let (rx, ry, rw, rh) = hh::next_page_rect();
+        if inside(x, y, rx, ry, rw, rh) {
+            self.grid_shift(1);
+            return Outcome::None;
+        }
+
+        // Grid tiles: first tap focuses, tapping the focused tile opens it.
+        let order = self.grid_order();
+        for cell in 0..crate::handheld::PAGE_SIZE {
+            let Some(index) = order
+                .get(self.grid_page * crate::handheld::PAGE_SIZE + cell)
+                .copied()
+            else {
+                break;
+            };
+            let (tx, ty, tw, th) = hh::tile_rect(cell);
+            if inside(x, y, tx, ty, tw, th) {
+                if index == self.selected {
+                    self.game_open = true;
+                } else {
+                    self.selected = index;
+                    self.game_open = false;
+                    self.sync_scroll();
+                }
+                return Outcome::None;
+            }
+        }
+        Outcome::None
+    }
+
+    fn add_games_hit(&mut self, x: f32, y: f32) -> Outcome {
+        use crate::handheld as hh;
+        let (dx, dy, dw, dh) = hh::add_done_rect();
+        if inside(x, y, dx, dy, dw, dh) {
+            self.overlay = Overlay::None;
+            return Outcome::None;
+        }
+        let (px, py, pw, ph) = hh::add_prev_rect();
+        if inside(x, y, px, py, pw, ph) {
+            self.add_page = self.add_page.saturating_sub(1);
+            return Outcome::None;
+        }
+        let (nx, ny, nw, nh) = hh::add_next_rect();
+        if inside(x, y, nx, ny, nw, nh) {
+            let last = self.add_page_count().saturating_sub(1);
+            self.add_page = (self.add_page + 1).min(last);
+            return Outcome::None;
+        }
+        let order = self.add_order();
+        for slot in 0..crate::handheld::ADD_PAGE_SIZE {
+            let Some(index) = order
+                .get(self.add_page * crate::handheld::ADD_PAGE_SIZE + slot)
+                .copied()
+            else {
+                break;
+            };
+            let (cx, cy, cw, ch) = hh::add_row_rect(slot);
+            if inside(x, y, cx, cy, cw, ch) {
+                self.toggle_pin(index);
+                return Outcome::None;
+            }
+        }
+        Outcome::None
+    }
+
     fn settings_hit(&mut self, x: f32, y: f32) -> Outcome {
+        // Home style: cards or the 3DS screens.
+        if inside(x, y, 1020.0, 736.0, 164.0, 60.0) {
+            self.set_mode(Mode::Cards);
+            return Outcome::None;
+        }
+        if inside(x, y, 1204.0, 736.0, 188.0, 60.0) {
+            self.set_mode(Mode::ThreeDs);
+            return Outcome::None;
+        }
         // Per-game launch screen.
         let screen = if inside(x, y, 356.0, 304.0, 164.0, 64.0) {
             Some(LaunchScreen::Auto)
@@ -546,6 +855,20 @@ impl State {
     }
 
     pub fn step(&mut self, delta: i32) {
+        if self.mode == Mode::ThreeDs {
+            let order = self.grid_order();
+            if order.is_empty() {
+                return;
+            }
+            let pos = order.iter().position(|i| *i == self.selected).unwrap_or(0) as i32;
+            let next = (pos + delta).clamp(0, order.len() as i32 - 1);
+            self.selected = order[next as usize];
+            self.game_open = false;
+            self.grid_page = (next as usize / crate::handheld::PAGE_SIZE)
+                .min(self.grid_page_count().saturating_sub(1));
+            self.sync_scroll();
+            return;
+        }
         let visible = self.visible();
         if visible.is_empty() {
             return;
@@ -616,7 +939,7 @@ pub fn demo_apps() -> Vec<AppEntry> {
 
 #[cfg(test)]
 mod scroll_speed_tests {
-    use super::{demo_apps, LaunchScreen, Overlay, State};
+    use super::{demo_apps, LaunchScreen, Mode, Overlay, State};
 
     #[test]
     fn default_scroll_speed_is_four_times() {
@@ -662,6 +985,77 @@ mod scroll_speed_tests {
         assert!(state.persist);
         // Another card keeps its own choice.
         assert_eq!(state.apps[1].screen, LaunchScreen::Auto);
+    }
+
+    #[test]
+    fn three_ds_mode_opens_widgets_only_after_second_tap() {
+        let mut state = State::new(demo_apps());
+        state.set_mode(Mode::ThreeDs);
+        assert_eq!(state.mode, Mode::ThreeDs);
+        assert!(!state.game_open);
+        let (x, y, _, _) = crate::handheld::tile_rect(0);
+        // The focused tile opens the game page on its second tap.
+        state.touch_end(x + 8.0, y + 8.0, false, 0, 10);
+        assert!(state.game_open);
+        // HOME returns to the grid.
+        let (hx, hy, _, _) = crate::handheld::home_chip_rect();
+        state.touch_end(hx + 8.0, hy + 8.0, false, 0, 20);
+        assert!(!state.game_open);
+    }
+
+    #[test]
+    fn three_ds_grid_focuses_then_opens_a_tile() {
+        let mut state = State::new(demo_apps());
+        state.set_mode(Mode::ThreeDs);
+        let (x, y, _, _) = crate::handheld::tile_rect(1);
+        state.touch_end(x + 8.0, y + 8.0, false, 0, 10);
+        assert_eq!(state.selected, 1);
+        assert!(!state.game_open);
+        state.touch_end(x + 8.0, y + 8.0, false, 0, 20);
+        assert!(state.game_open);
+    }
+
+    #[test]
+    fn add_games_pins_and_unpins_bottom_screen_games() {
+        let mut state = State::new(demo_apps());
+        state.set_mode(Mode::ThreeDs);
+        assert!(state.is_pinned("com.nintendo.zelda"));
+        let (bx, by, _, _) = crate::handheld::add_button_rect();
+        state.touch_end(bx + 8.0, by + 8.0, false, 0, 10);
+        assert_eq!(state.overlay, Overlay::AddGames);
+        let target = "com.nintendo.zelda".to_string();
+        let slot = state
+            .add_order()
+            .iter()
+            .position(|i| &state.apps[*i].package == &target)
+            .unwrap();
+        let (cx, cy, _, _) = crate::handheld::add_row_rect(slot);
+        state.touch_end(cx + 8.0, cy + 8.0, false, 0, 20);
+        assert!(!state.is_pinned(&target));
+        assert!(!state.grid_order().iter().any(|i| &state.apps[*i].package == &target));
+        assert!(state.persist);
+        // The list compacts, so find the game's new row and tap that one to put
+        // it back on the bottom screen.
+        let slot = state
+            .add_order()
+            .iter()
+            .position(|i| &state.apps[*i].package == &target)
+            .unwrap();
+        let (cx, cy, _, _) = crate::handheld::add_row_rect(slot);
+        state.touch_end(cx + 8.0, cy + 8.0, false, 0, 30);
+        assert!(state.is_pinned(&target));
+        assert!(state.grid_order().iter().any(|i| &state.apps[*i].package == &target));
+    }
+
+    #[test]
+    fn cards_layout_is_untouched_by_the_3ds_setting() {
+        let mut state = State::new(demo_apps());
+        state.set_mode(Mode::ThreeDs);
+        state.set_mode(Mode::Cards);
+        assert_eq!(state.mode, Mode::Cards);
+        assert!(!state.game_open);
+        assert_eq!(state.overlay, Overlay::None);
+        assert_eq!(state.hit.len(), 0);
     }
 
     #[test]

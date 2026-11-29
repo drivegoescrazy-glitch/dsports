@@ -1,7 +1,7 @@
 //! Host renderer: draws the exact same scene as the device and writes a PNG.
-//! `cargo run --bin nxs-preview -- [--dual] [--settings] [--w 1920] [--h 1080] out.png`
+//! `cargo run --bin nxs-preview -- [--dual] [--3ds] [--3ds-game] [--settings] [--w 1920] [--h 1080] out.png`
 
-use nxs::model::{demo_apps, AppEntry, Overlay, State};
+use nxs::model::{demo_apps, AppEntry, Mode, Overlay, State};
 use nxs::scene::{rect, Cmd, Images};
 use nxs::ui;
 use tiny_skia::{Color, Pixmap};
@@ -59,6 +59,9 @@ fn main() {
     let mut h = 1080u32;
     let mut dual = false;
     let mut settings = false;
+    let mut three_ds = false;
+    let mut three_ds_game = false;
+    let mut three_ds_add = false;
     let mut pulse = false;
     let mut pulse_bottom = false;
     let mut out = "docs/v102-home.png".to_string();
@@ -67,6 +70,15 @@ fn main() {
         match args[i].as_str() {
             "--dual" => dual = true,
             "--settings" => settings = true,
+            "--3ds" => three_ds = true,
+            "--3ds-game" => {
+                three_ds = true;
+                three_ds_game = true;
+            }
+            "--3ds-add" => {
+                three_ds = true;
+                three_ds_add = true;
+            }
             "--pulse" => pulse = true,
             "--pulse-bottom" => {
                 pulse_bottom = true;
@@ -96,11 +108,18 @@ fn main() {
 
     let mut state = State::new(apps);
     state.dual = dual;
+    if three_ds {
+        state.set_mode(Mode::ThreeDs);
+        state.game_open = three_ds_game;
+    }
     state.displays.count = 2;
     state.pulse = nxs::pulse::PulseState::demo();
     state.pulse.open = false;
     if settings {
         state.overlay = Overlay::Settings;
+    }
+    if three_ds_add {
+        state.overlay = Overlay::AddGames;
     }
     if pulse {
         state.pulse.open = true;

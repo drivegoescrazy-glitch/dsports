@@ -6,7 +6,7 @@
 //! static screen the GPU does nothing and the CPU is idle, which is what keeps
 //! the device cool and the battery flat.
 
-use crate::model::{LaunchScreen, Outcome, State};
+use crate::model::{LaunchScreen, Mode, Outcome, State};
 use std::collections::HashMap;
 use crate::scene::Images;
 use std::ffi::c_void;
@@ -97,11 +97,12 @@ fn prefs_path(dir: &str) -> String {
     format!("{dir}/nxs.prefs")
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 struct Prefs {
     dual: bool,
     scroll_speed: f32,
     swap: bool,
+    mode: Mode,
 }
 
 fn load_prefs(dir: &str) -> Prefs {
@@ -109,6 +110,7 @@ fn load_prefs(dir: &str) -> Prefs {
         dual: false,
         scroll_speed: 4.0,
         swap: false,
+        mode: Mode::Cards,
     };
     if let Ok(contents) = std::fs::read_to_string(prefs_path(dir)) {
         for line in contents.lines() {
@@ -116,6 +118,7 @@ fn load_prefs(dir: &str) -> Prefs {
                 match key.trim() {
                     "dual" => prefs.dual = value.trim() == "1",
                     "swap" => prefs.swap = value.trim() == "1",
+                    "mode" => prefs.mode = Mode::from_str(value),
                     "scroll_speed" => {
                         if let Ok(speed) = value.trim().parse::<f32>() {
                             if speed.is_finite() {
@@ -135,12 +138,39 @@ fn save_prefs(dir: &str, prefs: Prefs) {
     let _ = std::fs::write(
         prefs_path(dir),
         format!(
-            "dual={}\nscroll_speed={:.1}\nswap={}\n",
+            "dual={}\nscroll_speed={:.1}\nswap={}\nmode={}\n",
             if prefs.dual { 1 } else { 0 },
             prefs.scroll_speed.clamp(1.0, 8.0),
-            if prefs.swap { 1 } else { 0 }
+            if prefs.swap { 1 } else { 0 },
+            prefs.mode.as_str()
         ),
     );
+}
+
+/// Packages on the 3DS bottom screen, in the order they were added.
+fn grid_path(dir: &str) -> String {
+    format!("{dir}/nxs.grid")
+}
+
+fn load_grid(dir: &str) -> Vec<String> {
+    let Ok(contents) = std::fs::read_to_string(grid_path(dir)) else {
+        return Vec::new();
+    };
+    contents
+        .lines()
+        .map(|line| line.trim())
+        .filter(|line| !line.is_empty())
+        .map(|line| line.to_string())
+        .collect()
+}
+
+fn save_grid(dir: &str, state: &State) {
+    let mut text = String::new();
+    for package in &state.pinned {
+        text.push_str(package);
+        text.push('\n');
+    }
+    let _ = std::fs::write(grid_path(dir), text);
 }
 
 fn screens_path(dir: &str) -> String {
@@ -188,9 +218,11 @@ fn save_all(dir: &str, state: &State) {
             dual: state.dual,
             scroll_speed: state.scroll_speed,
             swap: state.displays.swap,
+            mode: state.mode,
         },
     );
     save_screens(dir, state);
+    save_grid(dir, state);
     crate::pulse::save(dir, &state.pulse);
 }
 
@@ -243,6 +275,7 @@ pub extern "system" fn Java_com_nxslauncher_NxsActivity_nativeCreate(
                 let probe = platform::pulse_probe(&mut env, activity.as_obj());
                 let display_count = platform::display_count(&mut env, activity.as_obj()).max(1);
                 let saved_screens = load_screens(&dir);
+                let saved_grid = load_grid(&dir);
                 let prefs = load_prefs(&dir);
                 let saved_pulse = crate::pulse::load(&dir);
                 let restore_saved = !saved_pulse.caps.is_empty();
@@ -253,6 +286,9 @@ pub extern "system" fn Java_com_nxslauncher_NxsActivity_nativeCreate(
                 e.state.replace_apps(apps);
                 e.state.status = status;
                 e.state.dual = prefs.dual;
+                e.state.pinned = saved_grid;
+                e.state.set_mode(prefs.mode);
+                e.state.persist = false;
                 e.state.scroll_speed = prefs.scroll_speed;
                 e.state.displays.count = display_count as usize;
                 e.state.displays.swap = prefs.swap;
@@ -452,8 +488,20 @@ pub extern "system" fn Java_com_nxslauncher_NxsActivity_nativeKey(
     match code {
         21 => e.state.step(-1),          // DPAD_LEFT
         22 => e.state.step(1),           // DPAD_RIGHT
-        19 => e.state.page_shift(-1),    // DPAD_UP
-        20 => e.state.page_shift(1),     // DPAD_DOWN
+        19 => {
+            if e.state.mode == Mode::ThreeDs {
+                e.state.grid_shift(-1);
+            } else {
+                e.state.page_shift(-1);
+            }
+        }
+        20 => {
+            if e.state.mode == Mode::ThreeDs {
+                e.state.grid_shift(1);
+            } else {
+                e.state.page_shift(1);
+            }
+        }
         24 => {}                         // VOLUME_UP
         25 => {}                         // VOLUME_DOWN
         _ => {}
@@ -476,6 +524,9 @@ pub extern "system" fn Java_com_nxslauncher_NxsActivity_nativeBack(_env: JNIEnv,
             changed = true;
         } else if e.state.overlay != crate::model::Overlay::None {
             e.state.overlay = crate::model::Overlay::None;
+        } else if e.state.game_open {
+            e.state.game_open = false;
+            changed = true;
         } else if e.state.dual {
             e.state.dual = false;
             e.state.persist = true;

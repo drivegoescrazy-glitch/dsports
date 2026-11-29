@@ -1,4 +1,4 @@
-# NXS Launcher 1.1.0
+# NXS Launcher 1.2.0
 
 A CardsNX-style Android launcher, rewritten in Rust. The whole launcher is one
 `tiny-skia` scene rasterised into a pixmap and uploaded as one GL texture per
@@ -21,12 +21,39 @@ frame.
   screen area with three widgets (play activity, storage and online) above it.
   With PULSE open the compact tuner replaces those widgets until you switch
   back.
+- **3DS home** — Settings → HOME style switches the whole home screen to a
+  3DS-style HOME: the game hero and its name on the top screen, a software grid
+  on the bottom screen, and the widget menu (activity, storage, online and the
+  game preview) on the bottom screen once a game is opened. The cards layout is
+  untouched and remains the default; games, media, PULSE profiles and settings
+  are shared between both styles.
 - **Custom media** — pick a box art icon or a hero background per game from the
   Settings sheet (system photo picker, no storage permission). Media is stored
   per package and reloaded on the next launch.
 - **Render on demand** — the render thread sleeps on a condvar and only redraws
   when something actually changed, waking on a 30 s timer for the clock. An idle
   launcher draws nothing, which is what keeps it cool on a handheld.
+
+## 3DS home
+
+Settings → HOME style → **3DS home** turns the launcher into a two-screen HOME.
+The top screen shows the selected game's hero artwork, name, play time and
+version; the bottom screen is a paged software grid. Tapping the focused tile
+(or the top screen's Open game pill) opens the game page: the top screen keeps
+the hero, and the bottom screen shows the widget menu — play activity, storage,
+online and the game preview with its Play button. HOME returns to the grid, as
+does Back.
+
+![3DS home grid](docs/v120-3ds.png)
+![3DS game page with the widget menu on the bottom screen](docs/v120-3ds-game.png)
+
+**Add games** on the grid's footer opens a bottom-screen picker; tap a game to
+add or remove it from the grid. The choice is stored per package and the grid
+falls back to every installed app until the first change. Tiles use the same
+icon system as the cards layout: custom box art first, then the package icon,
+then the generated colour artwork.
+
+![Adding games to the bottom screen](docs/v120-3ds-add.png)
 
 ## PULSE
 
@@ -93,6 +120,7 @@ rust/src/
   ui.rs       glass surfaces, glyphs, pills, dots
   model.rs    apps, pages, sort, overlays, touches, per-game screen slot
   home.rs     hero wash, top bar, coverflow, info panel
+  handheld.rs 3DS-style HOME: top hero screen, bottom grid and widget menu
   dual.rs     activity / storage / online widgets + compact PULSE panel
   pulse.rs    PULSE state, profiles, telemetry, layout and drawing
   android.rs  EGL surface, JNI app enumeration, icons, preferences, JNI PULSE
@@ -139,6 +167,9 @@ cd rust
 export NXS_FONT_DIR=$PWD/../app/src/main/assets/fonts
 cargo run --features preview --bin nxs-preview -- docs/home.png
 cargo run --features preview --bin nxs-preview -- --dual docs/dual.png
+cargo run --features preview --bin nxs-preview -- --3ds docs/3ds.png
+cargo run --features preview --bin nxs-preview -- --3ds-game docs/3ds-game.png
+cargo run --features preview --bin nxs-preview -- --3ds-add docs/3ds-add.png
 cargo run --features preview --bin nxs-preview -- --settings docs/settings.png
 cargo run --features preview --bin nxs-preview -- --pulse docs/pulse.png
 cargo run --features preview --bin nxs-preview -- --pulse-bottom docs/pulse-bottom.png

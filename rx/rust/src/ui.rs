@@ -317,6 +317,18 @@ pub fn glyph_at(out: &mut Vec<Cmd>, ctx: &Ctx, glyph: Glyph, cx: f32, cy: f32, s
             line(out, cx - s * 0.24, cy - s * 0.24, cx + s * 0.24, cy + s * 0.24);
             line(out, cx + s * 0.24, cy - s * 0.24, cx - s * 0.24, cy + s * 0.24);
         }
+        Glyph::ChevronLeft => {
+            line(out, cx + s * 0.12, cy - s * 0.26, cx - s * 0.14, cy);
+            line(out, cx - s * 0.14, cy, cx + s * 0.12, cy + s * 0.26);
+        }
+        Glyph::ChevronRight => {
+            line(out, cx - s * 0.12, cy - s * 0.26, cx + s * 0.14, cy);
+            line(out, cx + s * 0.14, cy, cx - s * 0.12, cy + s * 0.26);
+        }
+        Glyph::Plus => {
+            line(out, cx - s * 0.26, cy, cx + s * 0.26, cy);
+            line(out, cx, cy - s * 0.26, cx, cy + s * 0.26);
+        }
     }
 }
 
@@ -340,6 +352,9 @@ pub enum Glyph {
     Diamond,
     Home,
     Close,
+    ChevronLeft,
+    ChevronRight,
+    Plus,
 }
 
 /// A pill with a label, used for Play / page chips.

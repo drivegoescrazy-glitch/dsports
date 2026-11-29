@@ -6,6 +6,7 @@
 
 pub mod dual;
 pub mod gpu;
+pub mod handheld;
 pub mod home;
 pub mod model;
 pub mod pulse;
@@ -22,7 +23,7 @@ use scene::{Cmd, Images, Painter};
 use tiny_skia::Pixmap;
 use ui::Ctx;
 
-pub const VERSION: &str = "1.1.0";
+pub const VERSION: &str = "1.2.0";
 
 /// Builds the full command list for the current state and viewport.
 pub fn build_cmds(state: &State, width: u32, height: u32) -> Vec<Cmd> {
@@ -39,6 +40,10 @@ pub fn build_cmds(state: &State, width: u32, height: u32) -> Vec<Cmd> {
                 home::build(&mut out, &ctx, state);
                 settings(&mut out, &ctx, state);
             }
+            model::Overlay::AddGames => {
+                home::build(&mut out, &ctx, state);
+                handheld::add_games(&mut out, &ctx, state);
+            }
         }
     }
     out
@@ -53,6 +58,8 @@ pub fn chrome_for(out: &mut Vec<Cmd>, ctx: &Ctx, state: &State) {
         pulse::draw_full(out, ctx, &state.pulse, state.status.battery, game);
     } else if state.overlay == model::Overlay::Settings {
         settings(out, ctx, state);
+    } else if state.overlay == model::Overlay::AddGames {
+        handheld::add_games(out, ctx, state);
     }
 }
 
@@ -310,6 +317,25 @@ pub fn chrome_hash(state: &State) -> u64 {
     state.dual.hash(&mut hasher);
     state.scroll_speed.to_bits().hash(&mut hasher);
     (state.overlay as u8).hash(&mut hasher);
+    (state.mode as u8).hash(&mut hasher);
+    state.game_open.hash(&mut hasher);
+    state.grid_page.hash(&mut hasher);
+    state.add_page.hash(&mut hasher);
+    state.pinned.hash(&mut hasher);
+    // The 3DS grid shows every tile, so any app's media changes the chrome.
+    if state.mode == model::Mode::ThreeDs {
+        for app in &state.apps {
+            app.package.hash(&mut hasher);
+            app.label.hash(&mut hasher);
+            app.version.hash(&mut hasher);
+            app.icon.hash(&mut hasher);
+            app.boxart.hash(&mut hasher);
+            app.hero.hash(&mut hasher);
+            app.seed.hash(&mut hasher);
+            app.play_ms.hash(&mut hasher);
+            app.last_played_min.hash(&mut hasher);
+        }
+    }
     state.status.clock.hash(&mut hasher);
     state.status.battery.hash(&mut hasher);
     state.status.free_bytes.hash(&mut hasher);
@@ -551,7 +577,44 @@ pub(crate) fn settings(out: &mut Vec<Cmd>, ctx: &Ctx, state: &State) {
     );
     settings_button(out, ctx, ctx.r(1020.0, 596.0, 300.0, 64.0), "Check for updates", false);
 
-    label(out, ctx, "PULSE status", 1020.0, 724.0, 28.0, white(232), Weight::Medium, Align::Left);
+    // Home style: the classic cards row stays the default, the 3DS screens are
+    // the alternative saved layout. Both keep every game and every setting.
+    label(out, ctx, "HOME style", 1020.0, 686.0, 32.0, white(232), Weight::Medium, Align::Left);
+    label(
+        out,
+        ctx,
+        "Cards is the coverflow row. 3DS home is two stacked screens.",
+        1020.0,
+        716.0,
+        20.0,
+        white(145),
+        Weight::Regular,
+        Align::Left,
+    );
+    settings_chip(
+        out,
+        ctx,
+        1020.0,
+        736.0,
+        164.0,
+        60.0,
+        "Cards",
+        state.mode == crate::model::Mode::Cards,
+        true,
+    );
+    settings_chip(
+        out,
+        ctx,
+        1204.0,
+        736.0,
+        188.0,
+        60.0,
+        "3DS home",
+        state.mode == crate::model::Mode::ThreeDs,
+        true,
+    );
+
+    label(out, ctx, "PULSE status", 1020.0, 826.0, 28.0, white(232), Weight::Medium, Align::Left);
     let pulse_line = if state.pulse.probe.available {
         format!(
             "{} · {}% target · {}",
@@ -570,7 +633,7 @@ pub(crate) fn settings(out: &mut Vec<Cmd>, ctx: &Ctx, state: &State) {
         ctx,
         &pulse_line,
         1020.0,
-        756.0,
+        858.0,
         20.0,
         if state.pulse.probe.available { white(190) } else { crate::theme::Palette::DANGER() },
         Weight::Regular,
@@ -581,20 +644,20 @@ pub(crate) fn settings(out: &mut Vec<Cmd>, ctx: &Ctx, state: &State) {
         ctx,
         "Per-game profiles apply automatically on launch.",
         1020.0,
-        784.0,
+        886.0,
         18.0,
         white(110),
         Weight::Regular,
         Align::Left,
     );
 
-    label(out, ctx, "NXS Launcher 1.1.0", 1020.0, 940.0, 20.0, white(120), Weight::Regular, Align::Left);
+    label(out, ctx, "NXS Launcher 1.2.0", 1020.0, 946.0, 20.0, white(120), Weight::Regular, Align::Left);
     label(
         out,
         ctx,
         "PULSE credit: keiretrogaming/pulse",
         1020.0,
-        968.0,
+        972.0,
         18.0,
         white(92),
         Weight::Regular,

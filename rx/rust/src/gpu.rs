@@ -79,7 +79,13 @@ pub fn scene(state: &State) -> Scene {
 
     let mut cards = Vec::with_capacity(7);
     let mut rims = Vec::with_capacity(2);
-    for spec in home::card_specs(state) {
+    // The 3DS home is composed into the chrome layer; there are no card quads.
+    let specs = if state.mode == crate::model::Mode::ThreeDs {
+        Vec::new()
+    } else {
+        home::card_specs(state)
+    };
+    for spec in specs {
         let art = state.apps.get(spec.app)
             .map(|app| if app.boxart != ImgId::None { app.boxart } else { app.icon })
             .unwrap_or(ImgId::None);
