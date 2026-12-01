@@ -35,10 +35,40 @@ pub enum Fill {
     Horizontal(Gradient),
 }
 
+/// Art Book Next assets compiled into the library. The ES-DE screen draws the
+/// theme's own artwork and logos, indexed by page.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Pic {
+    Art(usize),
+    Logo(usize),
+    Icon(Icon),
+}
+
+/// The theme's metadata glyphs (`_inc/images/icon-*.svg`, white on transparent).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Icon {
+    Release,
+    Players,
+    LastPlayed,
+    PlayTime,
+    Genre,
+    Developer,
+    Publisher,
+    StarOn,
+    StarOff,
+    Wifi,
+    BatteryFull,
+    BatteryHigh,
+    BatteryMedium,
+    BatteryLow,
+    BatteryCharging,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum ImgId {
     None,
     Index(usize),
+    Pic(Pic),
 }
 
 #[derive(Clone, Debug)]
@@ -71,6 +101,15 @@ pub enum Cmd {
     /// a portrait cover and a widescreen screenshot undistorted in the same
     /// frame.
     ImageCover {
+        rect: Rect,
+        radius: f32,
+        img: ImgId,
+        alpha: f32,
+        tint: Option<Color>,
+    },
+    /// Artwork contained in the destination, centred: the theme's `maxSize`
+    /// rule for logos and covers. The image keeps its aspect ratio.
+    ImageContain {
         rect: Rect,
         radius: f32,
         img: ImgId,
@@ -139,6 +178,7 @@ impl Images {
     pub fn get(&self, id: ImgId) -> Option<&Pixmap> {
         match id {
             ImgId::Index(i) => self.items.get(i),
+            ImgId::Pic(pic) => crate::esde::pixmap(pic),
             ImgId::None => None,
         }
     }
@@ -532,6 +572,32 @@ impl<'a> Painter<'a> {
                         uv.height() * sh,
                     );
                     paint_image(pixmap, *dst, *radius, source, src, *alpha, *tint);
+                }
+                Cmd::ImageContain {
+                    rect: area,
+                    radius,
+                    img,
+                    alpha,
+                    tint,
+                } => {
+                    let Some(source) = self.images.get(*img) else {
+                        continue;
+                    };
+                    let sw = source.width() as f32;
+                    let sh = source.height() as f32;
+                    if sw < 1.0 || sh < 1.0 || area.width() < 1.0 || area.height() < 1.0 {
+                        continue;
+                    }
+                    let scale = (area.width() / sw).min(area.height() / sh);
+                    let (w, h) = (sw * scale, sh * scale);
+                    let dst = rect(
+                        area.left() + (area.width() - w) * 0.5,
+                        area.top() + (area.height() - h) * 0.5,
+                        w,
+                        h,
+                    );
+                    let src = rect(0.0, 0.0, sw, sh);
+                    paint_image(pixmap, dst, *radius, source, src, *alpha, *tint);
                 }
                 Cmd::ImageCover {
                     rect: dst,

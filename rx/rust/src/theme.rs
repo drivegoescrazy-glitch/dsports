@@ -100,10 +100,11 @@ impl Metrics {
 ///
 /// Everything here is transcribed from the theme itself: `colors.xml` (the
 /// `dark-*` scheme), `theme.xml` (views and variants) and
-/// `aspect-ratio-32-9.xml` with the `medium` font size. The 32:9 sheet is the
-/// one the launcher's 1920x520 top screen falls into, and its numbers are
-/// fractions of the screen, so they are carried over as fractions rather than
-/// re-drawn. Only the ES-DE screen reads this module; CardsNX keeps `Palette`.
+/// `aspect-ratio-32-9.xml` at the `medium` font size — the sheet the
+/// launcher's 1920x520 top screen falls into. The theme states every position
+/// as a fraction of the screen, so the fractions are carried into that box
+/// unchanged instead of being re-drawn; only the ES-DE screen reads this
+/// module, CardsNX keeps `Palette`.
 pub mod esde {
     use super::rgba;
     use tiny_skia::Color;
@@ -116,46 +117,61 @@ pub mod esde {
     /// `systemArtColor` is `ffffffdd`: the carousel artwork sits at 87% over
     /// black, which is how the theme dims it without a scrim.
     pub const ART_ALPHA: f32 = 0xDD as f32 / 255.0;
-    /// `systemLogoColor`, and the system wordmark in the gamelist
-    /// (`gamelistListLogoColor` = `ffffffaa`).
+    /// `systemLogoColor`.
     pub fn LOGO() -> Color {
         rgba(0xFF, 0xFF, 0xFF, 0xFF)
     }
-    pub fn LIST_LOGO() -> Color {
-        rgba(0xFF, 0xFF, 0xFF, 0xAA)
-    }
+    /// `gamelistListLogoColor` — `ffffffaa`.
+    pub const LIST_LOGO_ALPHA: f32 = 0xAA as f32 / 255.0;
     /// `gamelistListBackgroundColor` — the field the artwork sits on.
     pub fn LIST_FIELD() -> Color {
         rgba(0x22, 0x22, 0x22, 0xFF)
     }
-    /// `gamelistListTextlistBackgroundColor` — the list column, and the field
-    /// of the `List: Boxart` variant, whose background is set to the same value.
+    /// `gamelistListTextlistBackgroundColor` — the list column.
     pub fn LIST_PANEL() -> Color {
         rgba(0x11, 0x11, 0x11, 0xFF)
     }
+    /// `gamelistListTextlistSelectedColor`.
     pub fn SELECTED() -> Color {
         rgba(0xFF, 0xFF, 0xFF, 0xFF)
     }
+    /// `gamelistListTextlistSelectedBackgroundColor` — `444444`.
     pub fn SELECTED_BACKGROUND() -> Color {
         rgba(0x44, 0x44, 0x44, 0xFF)
     }
+    /// `gamelistListTextlistUnselectedColor` — `ffffff55`.
     pub fn UNSELECTED() -> Color {
         rgba(0xFF, 0xFF, 0xFF, 0x55)
     }
+    /// `gamelistListDescriptionColor` — `ffffffee`.
+    pub fn DESCRIPTION() -> Color {
+        rgba(0xFF, 0xFF, 0xFF, 0xEE)
+    }
+    /// `gamelistListMetadataColor` — `ffffff88`.
+    pub fn METADATA() -> Color {
+        rgba(0xFF, 0xFF, 0xFF, 0x88)
+    }
+    /// `gamelistListMetadataIconColor` / `gamelistListRatingColor` — `ffffff33`.
+    pub const META_ICON_ALPHA: f32 = 0x33 as f32 / 255.0;
 
     // --- help + status ------------------------------------------------------
+    /// `helpBackgroundColor` — `111111ee`.
     pub fn HELP_BACKGROUND() -> Color {
         rgba(0x11, 0x11, 0x11, 0xEE)
     }
+    /// `helpTextColor`.
     pub fn HELP_TEXT() -> Color {
         rgba(0x99, 0x99, 0x99, 0xFF)
     }
+    /// `helpIconColor`.
     pub fn HELP_ICON() -> Color {
         rgba(0xFF, 0xFF, 0xFF, 0xFF)
     }
+    /// `statusColor`.
     pub fn STATUS() -> Color {
         rgba(0xFF, 0xFF, 0xFF, 0xFF)
     }
+    /// `statusBackgroundColor` — `111111ee`.
     pub fn STATUS_BACKGROUND() -> Color {
         rgba(0x11, 0x11, 0x11, 0xEE)
     }
@@ -165,85 +181,102 @@ pub mod esde {
     pub const W: f32 = 1920.0;
     pub const H: f32 = 520.0;
 
-    // aspect-ratio-32-9.xml, `${fontSize medium}`. The theme's own comment for
-    // each value is quoted; the reference sheet is 1706x480.
-    /// clock pos `0.02211538 0.04791667` — `23 23`.
+    /// clock pos `0.02211538 0.04791667` — `23 23` on the 1706x480 sheet.
     pub const CLOCK_X: f32 = 42.5;
     pub const CLOCK_Y: f32 = 24.9;
     /// `${clockFontSize}` medium — `0.02916667`.
     pub const CLOCK_SIZE: f32 = 15.2;
+    pub const CLOCK_PAD_Y: f32 = 8.7;
     /// systemstatus pos `0.98076923 0.0625` (origin `1 0.5`) — `1020 30`.
     pub const STATUS_RIGHT: f32 = 1883.1;
     pub const STATUS_MID: f32 = 32.5;
-    /// `${systemStatusHeight}` medium — `0.04166667`.
-    pub const STATUS_H: f32 = 32.0;
-    /// `backgroundCornerRadius` 0.01 (theme.xml) of the screen height.
-    pub const RADIUS: f32 = 5.2;
-    /// `backgroundHorizontalPadding` `0.0041032` — 7.
+    /// `${systemStatusHeight}` medium `0.04166667` plus its vertical padding —
+    /// `20 + 2*5` on the sheet.
+    pub const STATUS_H: f32 = 32.5;
+    pub const STATUS_PAD_Y: f32 = 5.4;
+    /// `backgroundCornerRadius` 0.0025 on the 32:9 sheet.
+    pub const RADIUS: f32 = 1.3;
     pub const PAD_X: f32 = 7.9;
-    /// `backgroundVerticalPadding` `0.01666667` — 8.
-    pub const PAD_Y: f32 = 8.7;
 
     /// `${helpsystemFontSize}` medium `0.04583333` × `entryRelativeScale` 0.7.
     pub const HELP_SIZE: f32 = 16.7;
-    /// `backgroundHorizontalPadding` `0.0058617` — 10.
+    /// `backgroundHorizontalPadding` `0.0058617`.
     pub const HELP_PAD_X: f32 = 11.3;
-    /// `backgroundVerticalPadding` `0.01458333` — 7.
-    pub const HELP_PAD_Y: f32 = 7.9;
-    /// `entrySpacing` `0.007034` — 12.
+    /// `backgroundVerticalPadding` `0.01458333`.
+    pub const HELP_PAD_Y: f32 = 7.6;
+    /// `entrySpacing` `0.007034`.
     pub const HELP_GAP: f32 = 13.5;
-    /// `iconTextSpacing` `0.0029308` — 5.
+    /// `iconTextSpacing` `0.0029308`.
     pub const HELP_ICON_GAP: f32 = 5.6;
     /// Both help systems anchor at `0.9375` of the screen height — `450`.
     pub const HELP_BOTTOM: f32 = 487.5;
     /// The gamelist help sits at `0.03365385` — `35`.
     pub const HELP_LEFT: f32 = 64.6;
 
-    // System view: the carousel. `itemSize 1 1` with the theme's own artwork,
-    // which ships as 454x1080 portraits, so a tile is that portrait at the full
-    // height of the screen. `maxItemCount 11` on the 32:9 sheet.
+    // System view — `theme.xml` carousel (`itemSize 1 1`, `imageColor
+    // ffffffdd`) with the 32:9 sheet's `maxItemCount 11`. The theme ships its
+    // system art as 454x1080 portraits, so a tile is that portrait at the full
+    // height of the screen and the eleven slots are the theme's pitch.
     pub const TILE_W: f32 = 218.7;
+    pub const TILE_PITCH: f32 = W / 11.0;
     pub const TILE_SPAN: i32 = 5;
     /// system-logo `maxSize 0.5 0.3`.
     pub const LOGO_MAX_W: f32 = 960.0;
     pub const LOGO_MAX_H: f32 = 156.0;
-    /// The theme ships its systems as SVG lockups; this is the size the
-    /// stand-in wordmark is set at, with `LOGO_MAX_W` as the ceiling.
-    pub const LOGO_SIZE: f32 = 92.0;
 
-    // Gamelist view (`gamelist-list-screenshot-marquee` /
-    // `gamelist-list-cover`), mirrored so the list keeps the right-hand side.
+    // Gamelist view — `gamelist-list-metadata-screenshot-marquee` /
+    // `gamelist-list-metadata-cover`, on the left exactly as the theme has it.
     /// `gamelist-background` size `0.30769231 1` — `320 480`.
     pub const PANEL_W: f32 = 590.8;
-    pub const PANEL_X: f32 = W - PANEL_W;
-    /// textlist pos `0.03365385 0.26041667` — `35 125`; mirrored.
-    pub const LIST_X: f32 = 1430.8;
+    /// textlist pos `0.03365385 0.26041667` — `35 125`.
+    pub const LIST_X: f32 = 64.6;
     pub const LIST_TOP: f32 = 135.4;
     /// textlist size `0.22115385 0.57083333` — `230 274`.
     pub const LIST_W: f32 = 424.6;
     pub const LIST_H: f32 = 296.8;
-    /// `${gamelistFontSize}` medium `0.0375` and `lineSpacing` `1.94444444`.
+    /// `${gamelistFontSize}` medium `0.0375` and `lineSpacing` `1.86111111`.
     pub const ROW_SIZE: f32 = 19.5;
-    pub const ROW_H: f32 = 37.9;
+    pub const ROW_H: f32 = 36.3;
     /// Whole rows that fit inside the theme's textlist box.
-    pub const ROWS: usize = 7;
-    /// logo pos `0.15384615 0.13020833` (origin `0.5 0.5`) — `160 62.5`,
-    /// `maxSize 0.22115385 0.10416667` — `230 50`; mirrored.
-    pub const LOGO_CX: f32 = 1624.6;
+    pub const ROWS: usize = 8;
+    /// `selectedBackgroundMargins` `0.00937866` and `selectorHeight` 1.5×.
+    pub const SEL_MARGIN: f32 = 18.0;
+    pub const SEL_H: f32 = 29.25;
+    /// logo pos `0.15384615 0.13020833`, `maxSize 0.22115385 0.10416667`.
+    pub const LOGO_CX: f32 = 295.4;
     pub const LOGO_CY: f32 = 67.7;
     pub const LOGO_W: f32 = 424.6;
     pub const LOGO_H: f32 = 54.2;
-    pub const LOGO_LIST_SIZE: f32 = 46.0;
-    /// game-art pos `0.65384615 0.5`, `cropSize 0.69230769 1` — the artwork
-    /// owns everything the list does not; `imageMaxSize
-    /// 0.54279015 0.86458333` is the cover that fits inside it, `imageCornerRadius
-    /// 0.005`.
-    pub const ART_AREA_W: f32 = 1329.2;
-    pub const ART_CX: f32 = ART_AREA_W * 0.5;
-    pub const ART_MAX_H: f32 = 449.6;
+    /// game-art pos `0.65384615 0.63541667`, `cropSize 0.69230769
+    /// 0.63541667` — the band at the top right, flush with the list column.
+    pub const ART_X: f32 = 590.8;
+    pub const ART_Y: f32 = 0.0;
+    pub const ART_W: f32 = 1329.2;
+    pub const ART_H: f32 = 330.4;
     pub const ART_RADIUS: f32 = 2.6;
-    /// Right margin of the panel's chrome, mirrored from `0.03365385` — `35`.
-    pub const CHIP_RIGHT: f32 = 1855.4;
+    /// `imageMaxSize 0.45528846 0.5625` — the contained cover in the band.
+    pub const COVER_MAX_W: f32 = 874.2;
+    pub const COVER_MAX_H: f32 = 292.5;
+    /// description pos `0.34134615 0.69791667`, size `0.28846154 0.25`,
+    /// fontSize medium `0.0375` with `lineSpacing` `1.66666667`.
+    pub const DESC_X: f32 = 655.4;
+    pub const DESC_Y: f32 = 362.9;
+    pub const DESC_W: f32 = 553.8;
+    pub const DESC_H: f32 = 130.0;
+    pub const DESC_SIZE: f32 = 19.5;
+    pub const DESC_LINE: f32 = 32.5;
+    /// metadata icons pos `0.67307692` / `0.82692308`, rows 0.73125, with the
+    /// medium `gamelistMetadataFontSize` 0.02916667 and 0.05-high icons.
+    pub const META_X: f32 = 1292.3;
+    pub const META_TEXT_X: f32 = 1355.1;
+    pub const META2_X: f32 = 1587.7;
+    pub const META2_TEXT_X: f32 = 1650.5;
+    pub const META_Y: f32 = 380.3;
+    pub const META_DY: f32 = 32.5;
+    pub const META_SIZE: f32 = 15.2;
+    pub const META_ICON: f32 = 26.0;
+    /// Right margin of the list column's chrome, mirrored from `35`.
+    pub const CHIP_RIGHT: f32 = 563.8;
 }
 
 

@@ -1,4 +1,4 @@
-# NXS Launcher 1.24
+# NXS Launcher 1.25
 
 A CardsNX-style Android launcher, rewritten in Rust. The whole launcher is one
 `tiny-skia` scene rasterised into a pixmap and uploaded as one GL texture per
@@ -36,51 +36,55 @@ frame.
 ## ES-DE mode (Art Book Next)
 
 Settings → **Interface → ES-DE mode** replaces the top screen with a port of
-Art Book Next. Nothing of the CardsNX layout is reused there: no card row, no
-info panel, no circular top bar — the top screen is the theme.
+[Art Book Next](https://github.com/anthonycaccese/art-book-next-es-de). Nothing
+of the CardsNX layout is reused there: no card row, no info panel, no circular
+top bar — the top screen is the theme, drawn from the theme's own files. Its
+artwork, logos, metadata glyphs and status icons are compiled into the library
+under `rust/assets/esde`, and the geometry is `theme.xml`, `colors.xml` and
+`aspect-ratio-32-9.xml` at the `medium` font size, the sheet a 1920×520 strip
+falls into. Art Book Next is CC-BY-NC-SA; the assets keep their licence.
 
-![System menu](docs/v124-esde-systems.png)
+![System menu](docs/v125-esde-systems.png)
 
-The **system menu** is the theme's carousel: every system is a full-height
-artwork tile (`itemSize 1 1`, the theme's own 454×1080 portrait), the focused
-one centred with its neighbours filling the strip either side, all drawn at
-`systemArtColor` `ffffffdd` over `systemBackgroundColor`. The focused system's
-logo lockup sits in the middle — here the system name set in the theme's logo
-face, Changa One Italic. Systems hold their games — Games, Apps, Media
-and All — and a system with no games is hidden, as the theme does. Games come
-from Android's `category="game"` first and from a known emulator/front-end list
-second, so a device that declares nothing still gets a full Games shelf.
+The **system menu** is the theme's carousel: each system is its 454×1080
+artwork portrait at the full height of the strip (`itemSize 1 1`) on the
+sheet's eleven-item pitch (`maxItemCount 11`), the focused one centred with the
+fan wrapping either side, all at `systemArtColor` `ffffffdd` over
+`systemBackgroundColor`. The system's logo is the theme's own lockup, contained
+in the `maxSize 0.5 0.3` box in the middle. The launcher's four shelves use the
+systems ES-DE defines for exactly this content: `androidgames` for Games,
+`androidapps` for Apps, `kodi` for Media and `auto-allgames` for All.
 
-![Gamelist](docs/v124-esde-games.png)
+![Gamelist](docs/v125-esde-games.png)
 
-The **gamelist** is `gamelist-list-screenshot-marquee`: a `111111` column with
-the system logo and the game list, and the selected game's screenshot owning
-the rest of the page on its `222222` field — cropped, bleeding to the edges.
+The **gamelist** is `gamelist-list-metadata-screenshot-marquee`, on the left as
+the theme has it: the `111111` column (`0.3077` of the width) with the logo at
+`0.1538 0.1302` and the textlist at `0.0337 0.2604`, `fontSize 0.0375` with
+`lineSpacing 1.861`, `444444` selection and `ffffff55` rows; the game's
+screenshot in the band at `0.6538 0.6354` (`cropSize 0.6923 0.6354`) on the
+`222222` field; the description at `0.3413 0.6979` and the metadata grid at
+`0.6731` / `0.8269`. ES-DE's defaults fill metadata the launcher does not have
+(`Unknown`, `Not Set`, `Never`), and the description line carries the app's
+version and size instead of a synopsis.
 
-![Box art cover](docs/v124-esde-boxart.png)
+![Box art cover](docs/v125-esde-boxart.png)
 
-**Art: picture / box art** at the foot of the column switches that variant for
-`gamelist-list-cover`, per system, and the choice is saved. In cover mode the
-field drops to `111111` and the cover is contained at `imageMaxSize` with
-`imageCornerRadius 0.005`, so a portrait cover is never stretched across the
-page.
+**Art: picture / box art** at the foot of the column switches the selected
+system between that variant and `gamelist-list-metadata-cover`, per system and
+saved. In cover mode the cover is contained inside `imageMaxSize`
+`0.4553 × 0.5625` in the same band, with `imageCornerRadius 0.005`, so a
+portrait cover is never stretched across the page.
 
 - Touch: tap a system to bring it to the centre, tap the centred one to open
   it, tap a game to select it, tap it again to play.
 - Controller: d-pad left/right changes system, up/down walks the list, A/Enter
   opens a system or plays a game, B/Back returns to the system menu.
-- The power and gear chips beside the system status keep PULSE and Settings one
-  tap away, drawn in the same `111111ee` chip style as the theme's clock.
+- The power and gear indicators beside the system status keep PULSE and
+  Settings one tap away, drawn as plain white indicators in the theme's status
+  style.
 
-The port is transcribed from the theme rather than eyeballed: the palette from
-`colors.xml` (the `dark-*` scheme), the geometry from `aspect-ratio-32-9.xml`
-with the `medium` font size — clock at `0.0221 0.0479`, the status pill at
-`0.9808 0.0625`, help at `0.9375`, the list column at `0.3077` of the width,
-the textlist at `0.2212 × 0.5708` with `lineSpacing 1.944` — and the faces from
-`_inc/fonts` (Mulish Light for chrome, Mulish Medium for rows, Changa One
-Italic for the wordmarks, all bundled under the OFL). The theme puts the list
-column on the left; it is mirrored to the right here and every other number is
-used exactly as the sheet gives it.
+The type comes from the theme's `_inc/fonts`: Mulish Light for copy, Mulish
+Medium for rows and help keys, bundled under the OFL.
 
 ## PULSE
 
@@ -195,8 +199,8 @@ export NXS_FONT_DIR=$PWD/../app/src/main/assets/fonts
 cargo run --features preview --bin nxs-preview -- docs/home.png
 cargo run --features preview --bin nxs-preview -- --dual docs/dual.png
 cargo run --features preview --bin nxs-preview -- --settings docs/settings.png
-cargo run --features preview --bin nxs-preview -- --esde docs/v124-esde-systems.png
-cargo run --features preview --bin nxs-preview -- --esde-games docs/v124-esde-games.png
+cargo run --features preview --bin nxs-preview -- --esde docs/v125-esde-systems.png
+cargo run --features preview --bin nxs-preview -- --esde-games docs/v125-esde-games.png
 cargo run --features preview --bin nxs-preview -- --pulse docs/pulse.png
 cargo run --features preview --bin nxs-preview -- --pulse-bottom docs/pulse-bottom.png
 ```

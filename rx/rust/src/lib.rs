@@ -23,7 +23,7 @@ use scene::{Cmd, Images, Painter};
 use tiny_skia::Pixmap;
 use ui::Ctx;
 
-pub const VERSION: &str = "1.24";
+pub const VERSION: &str = "1.25";
 
 /// Builds the full command list for the current state and viewport.
 pub fn build_cmds(state: &State, width: u32, height: u32) -> Vec<Cmd> {
@@ -389,15 +389,7 @@ pub fn chrome_hash(state: &State) -> u64 {
     for mode in state.esde_art {
         (mode as u8).hash(&mut hasher);
     }
-    // Refresh the panel art when custom media is replaced — and, for the ES-DE
-    // carousel, every app's art, because a tile shows the first game of its
-    // system rather than the selected one.
-    if state.esde {
-        for app in &state.apps {
-            app.hero.hash(&mut hasher);
-            app.boxart.hash(&mut hasher);
-        }
-    }
+    // Refresh the panel art when custom media is replaced.
     if let Some(app) = state.apps.get(state.selected) {
         app.boxart.hash(&mut hasher);
         app.hero.hash(&mut hasher);
@@ -704,7 +696,7 @@ pub(crate) fn settings(out: &mut Vec<Cmd>, ctx: &Ctx, state: &State) {
         Align::Left,
     );
 
-    label(out, ctx, "NXS Launcher 1.24", 1020.0, 940.0, 20.0, white(120), Weight::Regular, Align::Left);
+    label(out, ctx, "NXS Launcher 1.25", 1020.0, 940.0, 20.0, white(120), Weight::Regular, Align::Left);
     label(
         out,
         ctx,

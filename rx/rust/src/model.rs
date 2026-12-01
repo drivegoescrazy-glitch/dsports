@@ -1099,7 +1099,7 @@ mod esde_tests {
         // Past the last visible row the window has scrolled, even before it
         // settles.
         assert!((state.esde_target - 2.0).abs() < 0.01);
-        state.esde_step(-8);
+        state.esde_step(-(steps as i32));
         assert_eq!(state.selected, games[0]);
         assert!(state.esde_target.abs() < 0.01);
     }

@@ -20,8 +20,8 @@ android {
         applicationId = "com.nxslauncher"
         minSdk = 26
         targetSdk = 34
-        versionCode = 41
-        versionName = "1.24"
+        versionCode = 42
+        versionName = "1.25"
         ndk {
             abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64")
         }
