@@ -96,6 +96,107 @@ impl Metrics {
     }
 }
 
+/// Art Book Next (ES-DE Edition) palette and metrics.
+///
+/// The values are lifted from the theme's own `colors.xml` "dark" scheme so the
+/// ported top screen reads like the source theme instead of a look-alike. Only
+/// the ES-DE screen uses this module; the CardsNX home screen keeps `Palette`.
+pub mod esde {
+    use super::{rgba, white};
+    use tiny_skia::Color;
+
+    // --- system view (colors.xml: dark-screenshots …) -----------------------
+    #[allow(non_snake_case)]
+    pub fn BACKGROUND() -> Color {
+        rgba(0x00, 0x00, 0x00, 0xFF)
+    }
+    #[allow(non_snake_case)]
+    pub fn ART() -> Color {
+        rgba(0xFF, 0xFF, 0xFF, 0xDD)
+    }
+    #[allow(non_snake_case)]
+    pub fn LOGO() -> Color {
+        rgba(0xFF, 0xFF, 0xFF, 0xFF)
+    }
+
+    // --- gamelist list variant ---------------------------------------------
+    #[allow(non_snake_case)]
+    pub fn LIST_BACKGROUND() -> Color {
+        rgba(0x22, 0x22, 0x22, 0xFF)
+    }
+    #[allow(non_snake_case)]
+    pub fn LIST_TEXT_BACKGROUND() -> Color {
+        rgba(0x11, 0x11, 0x11, 0xFF)
+    }
+    #[allow(non_snake_case)]
+    pub fn LIST_LOGO() -> Color {
+        rgba(0xFF, 0xFF, 0xFF, 0xAA)
+    }
+    #[allow(non_snake_case)]
+    pub fn SELECTED() -> Color {
+        rgba(0xFF, 0xFF, 0xFF, 0xFF)
+    }
+    #[allow(non_snake_case)]
+    pub fn SELECTED_BACKGROUND() -> Color {
+        rgba(0x44, 0x44, 0x44, 0xFF)
+    }
+    #[allow(non_snake_case)]
+    pub fn UNSELECTED() -> Color {
+        rgba(0xFF, 0xFF, 0xFF, 0x55)
+    }
+    #[allow(non_snake_case)]
+    pub fn METADATA() -> Color {
+        rgba(0xFF, 0xFF, 0xFF, 0x88)
+    }
+
+    // --- help + status ------------------------------------------------------
+    #[allow(non_snake_case)]
+    pub fn HELP_BACKGROUND() -> Color {
+        rgba(0x11, 0x11, 0x11, 0xEE)
+    }
+    #[allow(non_snake_case)]
+    pub fn HELP_TEXT() -> Color {
+        rgba(0x99, 0x99, 0x99, 0xFF)
+    }
+    #[allow(non_snake_case)]
+    pub fn STATUS() -> Color {
+        white(0xFF)
+    }
+    #[allow(non_snake_case)]
+    pub fn STATUS_BACKGROUND() -> Color {
+        rgba(0x11, 0x11, 0x11, 0xEE)
+    }
+
+    // --- metrics ------------------------------------------------------------
+    // The top screen is a 1920x520 strip inside the 1920x1080 design grid, so
+    // the theme's 16:9 numbers are re-fitted to it: same proportions, the list
+    // column mirrored to the right-hand side.
+    /// Height of the strip the Art Book Next views are composed into.
+    pub const HEIGHT: f32 = 520.0;
+    /// Page margin.
+    pub const MARGIN: f32 = 72.0;
+    /// Width of the right-hand gamelist column.
+    pub const LIST_W: f32 = 640.0;
+    /// Width of the gradient that carries the artwork into the list.
+    pub const LIST_FADE: f32 = 240.0;
+    /// Game row pitch and the number of rows the list shows at once.
+    pub const ROW_H: f32 = 52.0;
+    pub const ROWS: usize = 5;
+    /// First row's top edge.
+    pub const ROW_TOP: f32 = 232.0;
+    // Fixed header targets, shared by the painter and the hit test.
+    pub const GEAR_X: f32 = 1784.0;
+    pub const POWER_X: f32 = 1700.0;
+    pub const BTN_TOP: f32 = 24.0;
+    pub const BTN_W: f32 = 64.0;
+    pub const BTN_H: f32 = 56.0;
+    /// Art source chip ("Picture" / "Box art") in the gamelist view.
+    pub const CHIP_X: f32 = 1470.0;
+    pub const CHIP_Y: f32 = 156.0;
+    pub const CHIP_W: f32 = 378.0;
+    pub const CHIP_H: f32 = 64.0;
+}
+
 // The CardsNX source (projects/cards/src/CardsActivity.cpp) lays out on
 // 1280x720. This port works in 1920x1080, so every number below is the source
 // constant multiplied by 1.5 and named the same way.

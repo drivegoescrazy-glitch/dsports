@@ -70,14 +70,19 @@ class NxsActivity : Activity(), SurfaceHolder.Callback {
     }
 
     /**
-     * CardsNX's Inter faces are bundled; they are unpacked once so the Rust
-     * renderer can read them like any other file, keeping the APK's asset
-     * compressor out of the hot path.
+     * The bundled faces are unpacked once so the Rust renderer can read them
+     * like any other file, keeping the APK's asset compressor out of the hot
+     * path.
      */
     private fun installFonts() {
         val dir = File(filesDir, "fonts")
         dir.mkdirs()
-        for (name in arrayOf("Inter-500.ttf", "Inter-600.ttf", "Inter-700.ttf")) {
+        // Inter drives the CardsNX home screen; Mulish and Changa One are the
+        // faces Art Book Next (ES-DE mode) is built on.
+        for (name in arrayOf(
+            "Inter-500.ttf", "Inter-600.ttf", "Inter-700.ttf",
+            "Mulish-Light.ttf", "Mulish-Medium.ttf", "ChangaOne-Italic.ttf"
+        )) {
             val out = File(dir, name)
             if (out.length() > 0L) continue
             try {

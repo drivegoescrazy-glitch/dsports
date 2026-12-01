@@ -85,11 +85,13 @@ fn main() {
             Cmd::RoundRect { fill, .. } => match fill {
                 Some(Fill::Solid(_)) => "RoundRect solid",
                 Some(Fill::Vertical(_)) => "RoundRect gradient",
+                Some(Fill::Horizontal(_)) => "RoundRect h-gradient",
                 None => "RoundRect stroke",
             },
             Cmd::Circle { .. } => "Circle",
             Cmd::Image { .. } => "Image",
             Cmd::Text { .. } => "Text",
+            Cmd::Label { .. } => "Label",
             Cmd::Line { .. } => "Line",
             Cmd::Poly { .. } => "Poly",
             Cmd::Arc { .. } => "Arc",

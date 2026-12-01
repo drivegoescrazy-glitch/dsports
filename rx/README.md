@@ -1,4 +1,4 @@
-# NXS Launcher 1.1.0
+# NXS Launcher 1.24
 
 A CardsNX-style Android launcher, rewritten in Rust. The whole launcher is one
 `tiny-skia` scene rasterised into a pixmap and uploaded as one GL texture per
@@ -8,6 +8,11 @@ frame.
 
 ## What ships
 
+- **ES-DE mode** — a full port of [Art Book Next](https://github.com/anthonycaccese/art-book-next-es-de)
+  for the top screen: a system menu whose systems carry their own games, and a
+  gamelist that runs down the right-hand side and fades into the selected
+  game's picture or box art. The bottom screen keeps the widget stack. See
+  [ES-DE mode](#es-de-mode-art-book-next) below.
 - **Exact CardsNX layout** — coverflow card row with a focused card rim, glass
   info panel (icon, title, meta, version chip, Play pill, overflow, layout
   circles, page dots) and the circular top bar.
@@ -27,6 +32,44 @@ frame.
 - **Render on demand** — the render thread sleeps on a condvar and only redraws
   when something actually changed, waking on a 30 s timer for the clock. An idle
   launcher draws nothing, which is what keeps it cool on a handheld.
+
+## ES-DE mode (Art Book Next)
+
+Settings → **Interface → ES-DE mode** replaces the top screen with a port of
+Art Book Next. Nothing of the CardsNX layout is reused there: no card row, no
+info panel, no circular top bar — the top screen is the theme.
+
+![System menu](docs/v124-esde-systems.png)
+
+The **system menu** is the theme's: the focused system's wordmark set in Changa
+One Italic over its own artwork, the game count underneath, and a carousel of
+every system across the bottom. Systems hold their games — Games, Apps, Media
+and All — and a system with no games is hidden, as the theme does. Games come
+from Android's `category="game"` first and from a known emulator/front-end list
+second, so a device that declares nothing still gets a full Games shelf.
+
+![Gamelist](docs/v124-esde-games.png)
+
+The **gamelist** lists the system's games down the right-hand column, fading
+into the selected game's picture on the left. **Art: picture / box art** in the
+header switches what that picture is, per system, and the choice is saved.
+
+![Box art cover](docs/v124-esde-boxart.png)
+
+A screenshot fills the strip; a box art cover keeps its own portrait shape on
+the page, with a dimmed echo of it behind, so a cover is never stretched across
+the panel.
+
+- Touch: tap a system to open it, tap a game to select it, tap it again to play.
+- Controller: d-pad up/down walks the list, left/right changes system, A/Enter
+  opens a system or plays a game, B/Back returns to the system menu.
+- The power button still opens PULSE (full panel, or the compact tuner in the
+  bottom screen), and the gear still opens Settings.
+
+Colours, faces and geometry come from the theme itself: the `dark` colour
+scheme from `colors.xml`, Mulish Light/Medium and Changa One Italic from
+`_inc/fonts` (bundled, OFL), and the gamelist proportions from
+`aspect-ratio-16-9.xml` — mirrored so the list sits on the right.
 
 ## PULSE
 
@@ -87,12 +130,13 @@ layout, text shaping, blending, input hit testing, state — is Rust.
 
 ```
 rust/src/
-  theme.rs    palette and the 1920x1080 design grid
-  text.rs     ab_glyph outlines -> tiny-skia paths, measuring, ellipsis
+  theme.rs    palette, the 1920x1080 grid and the Art Book Next palette
+  text.rs     ab_glyph outlines -> tiny-skia paths, Inter + Mulish + Changa
   scene.rs    command list and painter (rounded rects, images, gradients)
   ui.rs       glass surfaces, glyphs, pills, dots
-  model.rs    apps, pages, sort, overlays, touches, per-game screen slot
+  model.rs    apps, pages, sort, overlays, touches, screen slot, ES-DE state
   home.rs     hero wash, top bar, coverflow, info panel
+  esde.rs     Art Book Next system menu + gamelist for the top screen
   dual.rs     activity / storage / online widgets + compact PULSE panel
   pulse.rs    PULSE state, profiles, telemetry, layout and drawing
   android.rs  EGL surface, JNI app enumeration, icons, preferences, JNI PULSE
@@ -140,6 +184,8 @@ export NXS_FONT_DIR=$PWD/../app/src/main/assets/fonts
 cargo run --features preview --bin nxs-preview -- docs/home.png
 cargo run --features preview --bin nxs-preview -- --dual docs/dual.png
 cargo run --features preview --bin nxs-preview -- --settings docs/settings.png
+cargo run --features preview --bin nxs-preview -- --esde docs/v124-esde-systems.png
+cargo run --features preview --bin nxs-preview -- --esde-games docs/v124-esde-games.png
 cargo run --features preview --bin nxs-preview -- --pulse docs/pulse.png
 cargo run --features preview --bin nxs-preview -- --pulse-bottom docs/pulse-bottom.png
 ```

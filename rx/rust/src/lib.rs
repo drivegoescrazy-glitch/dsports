@@ -5,6 +5,7 @@
 //! single texture through EGL; on the host the same frame is written to a PNG.
 
 pub mod dual;
+pub mod esde;
 pub mod gpu;
 pub mod home;
 pub mod model;
@@ -22,21 +23,35 @@ use scene::{Cmd, Images, Painter};
 use tiny_skia::Pixmap;
 use ui::Ctx;
 
-pub const VERSION: &str = "1.1.0";
+pub const VERSION: &str = "1.24";
 
 /// Builds the full command list for the current state and viewport.
 pub fn build_cmds(state: &State, width: u32, height: u32) -> Vec<Cmd> {
     let ctx = Ctx::new(width as f32, height as f32);
     let mut out = Vec::with_capacity(256);
     if state.pulse.open {
-        home::build(&mut out, &ctx, state);
+        if state.esde {
+            esde::build(&mut out, &ctx, state);
+        } else {
+            home::build(&mut out, &ctx, state);
+        }
         let game = state.selected_app().map(|a| a.label.as_str()).unwrap_or("");
         pulse::draw_full(&mut out, &ctx, &state.pulse, state.status.battery, game);
     } else {
         match state.overlay {
-            model::Overlay::None => home::build(&mut out, &ctx, state),
+            model::Overlay::None => {
+                if state.esde {
+                    esde::build(&mut out, &ctx, state);
+                } else {
+                    home::build(&mut out, &ctx, state);
+                }
+            }
             model::Overlay::Settings => {
-                home::build(&mut out, &ctx, state);
+                if state.esde {
+                    esde::build(&mut out, &ctx, state);
+                } else {
+                    home::build(&mut out, &ctx, state);
+                }
                 settings(&mut out, &ctx, state);
             }
         }
@@ -47,7 +62,11 @@ pub fn build_cmds(state: &State, width: u32, height: u32) -> Vec<Cmd> {
 /// The cached chrome layer: bar, panel, the dual-screen stack and whichever
 /// overlay is on top (settings or PULSE).
 pub fn chrome_for(out: &mut Vec<Cmd>, ctx: &Ctx, state: &State) {
-    home::build_chrome(out, ctx, state);
+    if state.esde {
+        esde::chrome(out, ctx, state);
+    } else {
+        home::build_chrome(out, ctx, state);
+    }
     if state.pulse.open {
         let game = state.selected_app().map(|a| a.label.as_str()).unwrap_or("");
         pulse::draw_full(out, ctx, &state.pulse, state.status.battery, game);
@@ -80,6 +99,10 @@ pub struct FrameArt {
     pub index: usize,
     pub art: scene::ImgId,
     pub seed: u32,
+    /// Paint the ES-DE backdrop (artwork only) instead of the CardsNX hero.
+    pub esde: bool,
+    /// Which ES-DE composition the artwork is drawn in.
+    pub art_mode: model::ArtMode,
 }
 
 /// Layout produced under the engine lock; everything else happens outside it,
@@ -150,7 +173,11 @@ impl Backdrop {
         }
         let ctx = Ctx::new(w as f32, h as f32);
         let mut cmds = Vec::with_capacity(8);
-        home::backdrop(&mut cmds, &ctx, art.art, art.seed);
+        if art.esde {
+            esde::backdrop(&mut cmds, &ctx, art.art, art.seed, art.art_mode);
+        } else {
+            home::backdrop(&mut cmds, &ctx, art.art, art.seed);
+        }
         let Some(mut pixmap) = Pixmap::new(w, h) else { return };
         pixmap.fill(tiny_skia::Color::BLACK);
         Painter::new(images).paint(&mut pixmap, &cmds);
@@ -196,6 +223,34 @@ fn blend_pixmaps(dst: &mut Pixmap, src: &Pixmap, t: f32) {
 /// Everything that needs the state lock: layout, layer choice, image handle.
 pub fn plan(state: &State, width: u32, height: u32, images: std::sync::Arc<Images>) -> FramePlan {
     let ctx = Ctx::new(width as f32, height as f32);
+    // ES-DE mode has no moving card row: the artwork sits behind one static
+    // layer, so only that layer has to be re-rasterised when the state changes.
+    if state.esde {
+        let mut chrome = Vec::with_capacity(192);
+        esde::chrome(&mut chrome, &ctx, state);
+        let mut layers = [None, None];
+        if let Some(app) = state.selected_app() {
+            let _ = app;
+            let (art, seed) = esde::focused_art(state);
+            layers[0] = Some(FrameArt {
+                index: state.selected,
+                art,
+                seed,
+                esde: true,
+                art_mode: esde::art_mode(state),
+            });
+        }
+        return FramePlan {
+            width,
+            height,
+            cmds: Vec::new(),
+            chrome,
+            chrome_key: chrome_hash(state),
+            layers,
+            frac: 0.0,
+            images,
+        };
+    }
     let mut cmds = Vec::with_capacity(64);
     home::build_cards(&mut cmds, &ctx, state);
     let mut chrome = Vec::with_capacity(192);
@@ -212,6 +267,8 @@ pub fn plan(state: &State, width: u32, height: u32, images: std::sync::Arc<Image
             index: visible[i0],
             art: if a.hero != scene::ImgId::None { a.hero } else { a.boxart },
             seed: a.seed,
+            esde: false,
+            art_mode: model::ArtMode::Picture,
         });
         if frac > 0.002 {
             if let Some(next) = visible.get(i0 + 1) {
@@ -219,6 +276,8 @@ pub fn plan(state: &State, width: u32, height: u32, images: std::sync::Arc<Image
                     index: *next,
                     art: if a.hero != scene::ImgId::None { a.hero } else { a.boxart },
                     seed: a.seed,
+                    esde: false,
+                    art_mode: model::ArtMode::Picture,
                 });
             }
         }
@@ -317,6 +376,14 @@ pub fn chrome_hash(state: &State) -> u64 {
     state.displays.count.hash(&mut hasher);
     state.displays.swap.hash(&mut hasher);
     state.pulse.hash_into(&mut hasher);
+    // ES-DE mode redraws its own top screen; every input to that layer here.
+    state.esde.hash(&mut hasher);
+    state.esde_open.hash(&mut hasher);
+    state.esde_system.hash(&mut hasher);
+    state.esde_scroll.to_bits().hash(&mut hasher);
+    for mode in state.esde_art {
+        (mode as u8).hash(&mut hasher);
+    }
     // Refresh the selected game's panel art when custom media is replaced.
     if let Some(app) = state.apps.get(state.selected) {
         app.boxart.hash(&mut hasher);
@@ -365,7 +432,43 @@ pub(crate) fn settings(out: &mut Vec<Cmd>, ctx: &Ctx, state: &State) {
     );
 
     // ---------------------------------------------------------- left column
-    label(out, ctx, "Launch screen", 356.0, 254.0, 32.0, white(232), Weight::Medium, Align::Left);
+    label(out, ctx, "Interface", 356.0, 250.0, 32.0, white(232), Weight::Medium, Align::Left);
+    label(
+        out,
+        ctx,
+        "ES-DE mode",
+        356.0,
+        284.0,
+        24.0,
+        white(215),
+        Weight::Medium,
+        Align::Left,
+    );
+    label(
+        out,
+        ctx,
+        "Art Book Next top screen: a system menu with the games inside.",
+        356.0,
+        314.0,
+        19.0,
+        white(122),
+        Weight::Regular,
+        Align::Left,
+    );
+    label(
+        out,
+        ctx,
+        "The bottom screen keeps its widgets.",
+        356.0,
+        338.0,
+        19.0,
+        white(122),
+        Weight::Regular,
+        Align::Left,
+    );
+    settings_toggle(out, ctx, ctx.r(836.0, 264.0, 76.0, 40.0), state.esde);
+
+    label(out, ctx, "Launch screen", 356.0, 388.0, 30.0, white(232), Weight::Medium, Align::Left);
     let game = state
         .selected_app()
         .map(|a| a.label.as_str())
@@ -373,10 +476,10 @@ pub(crate) fn settings(out: &mut Vec<Cmd>, ctx: &Ctx, state: &State) {
     let game_line = text::ellipsize(
         &format!("Per game · {game}"),
         ctx.d(560.0),
-        ctx.d(22.0),
+        ctx.d(21.0),
         Weight::Regular,
     );
-    label(out, ctx, &game_line, 356.0, 290.0, 22.0, white(150), Weight::Regular, Align::Left);
+    label(out, ctx, &game_line, 356.0, 418.0, 21.0, white(150), Weight::Regular, Align::Left);
 
     let current = state
         .selected_app()
@@ -393,9 +496,9 @@ pub(crate) fn settings(out: &mut Vec<Cmd>, ctx: &Ctx, state: &State) {
             out,
             ctx,
             x,
-            306.0,
+            434.0,
             w,
-            64.0,
+            60.0,
             text,
             current == screen,
             has_game,
@@ -409,38 +512,38 @@ pub(crate) fn settings(out: &mut Vec<Cmd>, ctx: &Ctx, state: &State) {
         ctx,
         &format!("Top screen = display {top_display}"),
         356.0,
-        428.0,
+        520.0,
         22.0,
         white(205),
         Weight::Regular,
         Align::Left,
     );
-    settings_toggle(out, ctx, ctx.r(836.0, 396.0, 76.0, 40.0), state.displays.swap);
+    settings_toggle(out, ctx, ctx.r(836.0, 496.0, 76.0, 40.0), state.displays.swap);
     let displays = if state.displays.count > 1 {
         format!("{} displays detected", state.displays.count)
     } else {
         "Only one display detected".into()
     };
-    label(out, ctx, &displays, 356.0, 476.0, 20.0, white(130), Weight::Regular, Align::Left);
+    label(out, ctx, &displays, 356.0, 556.0, 20.0, white(130), Weight::Regular, Align::Left);
     label(
         out,
         ctx,
         "Flip this if games open on the wrong panel.",
         356.0,
-        502.0,
+        580.0,
         19.0,
         white(105),
         Weight::Regular,
         Align::Left,
     );
 
-    label(out, ctx, "Dual screen", 356.0, 552.0, 32.0, white(232), Weight::Medium, Align::Left);
+    label(out, ctx, "Dual screen", 356.0, 624.0, 30.0, white(232), Weight::Medium, Align::Left);
     label(
         out,
         ctx,
         "Cards on top, PULSE and widgets in the bottom screen area.",
         356.0,
-        584.0,
+        654.0,
         21.0,
         white(150),
         Weight::Regular,
@@ -449,42 +552,42 @@ pub(crate) fn settings(out: &mut Vec<Cmd>, ctx: &Ctx, state: &State) {
     label(
         out,
         ctx,
-        "The compact tuner replaces the widgets until you switch back.",
+        "ES-DE mode always keeps the bottom screen.",
         356.0,
-        610.0,
+        678.0,
         19.0,
         white(112),
         Weight::Regular,
         Align::Left,
     );
-    settings_toggle(out, ctx, ctx.r(836.0, 528.0, 76.0, 40.0), state.dual);
+    settings_toggle(out, ctx, ctx.r(836.0, 606.0, 76.0, 40.0), state.dual);
 
-    label(out, ctx, "PULSE", 356.0, 674.0, 32.0, white(232), Weight::Medium, Align::Left);
+    label(out, ctx, "PULSE", 356.0, 726.0, 30.0, white(232), Weight::Medium, Align::Left);
     label(
         out,
         ctx,
         "PServer underclocker · CPU clusters, GPU cap, per-game profiles.",
         356.0,
-        706.0,
+        754.0,
         20.0,
         white(145),
         Weight::Regular,
         Align::Left,
     );
-    settings_button(out, ctx, ctx.r(356.0, 724.0, 280.0, 64.0), "Open PULSE", true);
+    settings_button(out, ctx, ctx.r(356.0, 768.0, 280.0, 60.0), "Open PULSE", true);
     label(
         out,
         ctx,
         "The power button in the top bar opens it anywhere.",
         652.0,
-        762.0,
+        804.0,
         18.0,
         white(105),
         Weight::Regular,
         Align::Left,
     );
 
-    settings_button(out, ctx, ctx.r(356.0, 860.0, 220.0, 76.0), "Done", true);
+    settings_button(out, ctx, ctx.r(356.0, 852.0, 220.0, 72.0), "Done", true);
 
     // --------------------------------------------------------- right column
     label(out, ctx, "Scroll speed", 1020.0, 254.0, 32.0, white(232), Weight::Medium, Align::Left);
@@ -588,7 +691,7 @@ pub(crate) fn settings(out: &mut Vec<Cmd>, ctx: &Ctx, state: &State) {
         Align::Left,
     );
 
-    label(out, ctx, "NXS Launcher 1.1.0", 1020.0, 940.0, 20.0, white(120), Weight::Regular, Align::Left);
+    label(out, ctx, "NXS Launcher 1.24", 1020.0, 940.0, 20.0, white(120), Weight::Regular, Align::Left);
     label(
         out,
         ctx,

@@ -6,7 +6,7 @@
 //! static screen the GPU does nothing and the CPU is idle, which is what keeps
 //! the device cool and the battery flat.
 
-use crate::model::{LaunchScreen, Outcome, State};
+use crate::model::{ArtMode, LaunchScreen, Outcome, State};
 use std::collections::HashMap;
 use crate::scene::Images;
 use std::ffi::c_void;
@@ -102,6 +102,9 @@ struct Prefs {
     dual: bool,
     scroll_speed: f32,
     swap: bool,
+    esde: bool,
+    /// Per-system art choice, in `Page::index()` order.
+    esde_art: [ArtMode; 4],
 }
 
 fn load_prefs(dir: &str) -> Prefs {
@@ -109,6 +112,8 @@ fn load_prefs(dir: &str) -> Prefs {
         dual: false,
         scroll_speed: 4.0,
         swap: false,
+        esde: false,
+        esde_art: [ArtMode::Picture; 4],
     };
     if let Ok(contents) = std::fs::read_to_string(prefs_path(dir)) {
         for line in contents.lines() {
@@ -116,6 +121,13 @@ fn load_prefs(dir: &str) -> Prefs {
                 match key.trim() {
                     "dual" => prefs.dual = value.trim() == "1",
                     "swap" => prefs.swap = value.trim() == "1",
+                    "esde" => prefs.esde = value.trim() == "1",
+                    "esde_art" => {
+                        // One art choice per system, comma separated.
+                        for (i, part) in value.trim().split(',').take(4).enumerate() {
+                            prefs.esde_art[i] = ArtMode::from_str(part);
+                        }
+                    }
                     "scroll_speed" => {
                         if let Ok(speed) = value.trim().parse::<f32>() {
                             if speed.is_finite() {
@@ -132,13 +144,16 @@ fn load_prefs(dir: &str) -> Prefs {
 }
 
 fn save_prefs(dir: &str, prefs: Prefs) {
+    let art: Vec<&str> = prefs.esde_art.iter().map(|m| m.as_str()).collect();
     let _ = std::fs::write(
         prefs_path(dir),
         format!(
-            "dual={}\nscroll_speed={:.1}\nswap={}\n",
+            "dual={}\nscroll_speed={:.1}\nswap={}\nesde={}\nesde_art={}\n",
             if prefs.dual { 1 } else { 0 },
             prefs.scroll_speed.clamp(1.0, 8.0),
-            if prefs.swap { 1 } else { 0 }
+            if prefs.swap { 1 } else { 0 },
+            if prefs.esde { 1 } else { 0 },
+            art.join(",")
         ),
     );
 }
@@ -188,6 +203,8 @@ fn save_all(dir: &str, state: &State) {
             dual: state.dual,
             scroll_speed: state.scroll_speed,
             swap: state.displays.swap,
+            esde: state.esde,
+            esde_art: state.esde_art,
         },
     );
     save_screens(dir, state);
@@ -254,6 +271,17 @@ pub extern "system" fn Java_com_nxslauncher_NxsActivity_nativeCreate(
                 e.state.status = status;
                 e.state.dual = prefs.dual;
                 e.state.scroll_speed = prefs.scroll_speed;
+                e.state.esde = prefs.esde;
+                e.state.esde_art = prefs.esde_art;
+                if e.state.esde {
+                    // Re-focus the system that was on screen when the launcher
+                    // was closed, if the app list still has it.
+                    let systems = e.state.esde_systems();
+                    if e.state.esde_system >= systems.len() {
+                        e.state.esde_system = 0;
+                    }
+                    e.state.esde_open = false;
+                }
                 e.state.displays.count = display_count as usize;
                 e.state.displays.swap = prefs.swap;
                 e.state.pulse.apply_probe(probe);
@@ -390,30 +418,7 @@ pub extern "system" fn Java_com_nxslauncher_NxsActivity_nativeTouch(
 
     match outcome {
         Outcome::Launch { package, slot } => {
-            // Apply this game's PULSE profile before the game starts. PServer is
-            // synchronous, so the limits are in place by the first frame.
-            let profile = {
-                let arc = engine();
-                let mut e = lock_engine(&arc);
-                e.state.pulse.game_apply_json(&package)
-            };
-            if let Some(json) = profile {
-                let reply = platform::pulse_apply(&mut env, &this, &json);
-                let arc = engine();
-                let mut e = lock_engine(&arc);
-                e.state.pulse.note_applied(&reply);
-                e.dirty = true;
-                e.version += 1;
-                arc.1.notify_all();
-            }
-            if let Ok(s) = env.new_string(&package) {
-                let _ = env.call_method(
-                    &this,
-                    "launchPackage",
-                    "(Ljava/lang/String;I)Z",
-                    &[JValue::Object(&JObject::from(s)), JValue::Int(slot)],
-                );
-            }
+            do_launch(&mut env, &this, &package, slot);
         }
         Outcome::PulseApply(json) => {
             let reply = platform::pulse_apply(&mut env, &this, &json);
@@ -437,10 +442,40 @@ pub extern "system" fn Java_com_nxslauncher_NxsActivity_nativeTouch(
     }
 }
 
+/// Applies a game's PULSE profile and hands the package to the shell. Shared by
+/// the touch path and the controller path so a game launches identically from
+/// either.
+fn do_launch(env: &mut JNIEnv, this: &JObject, package: &str, slot: i32) {
+    // Apply this game's PULSE profile before the game starts. PServer is
+    // synchronous, so the limits are in place by the first frame.
+    let profile = {
+        let arc = engine();
+        let mut e = lock_engine(&arc);
+        e.state.pulse.game_apply_json(package)
+    };
+    if let Some(json) = profile {
+        let reply = platform::pulse_apply(env, this, &json);
+        let arc = engine();
+        let mut e = lock_engine(&arc);
+        e.state.pulse.note_applied(&reply);
+        e.dirty = true;
+        e.version += 1;
+        arc.1.notify_all();
+    }
+    if let Ok(s) = env.new_string(package) {
+        let _ = env.call_method(
+            this,
+            "launchPackage",
+            "(Ljava/lang/String;I)Z",
+            &[JValue::Object(&JObject::from(s)), JValue::Int(slot)],
+        );
+    }
+}
+
 #[no_mangle]
 pub extern "system" fn Java_com_nxslauncher_NxsActivity_nativeKey(
-    _env: JNIEnv,
-    _this: JObject,
+    mut env: JNIEnv,
+    this: JObject,
     code: jint,
     down: jboolean,
 ) {
@@ -448,18 +483,70 @@ pub extern "system" fn Java_com_nxslauncher_NxsActivity_nativeKey(
         return;
     }
     let arc = engine();
-    let mut e = lock_engine(&arc);
-    match code {
-        21 => e.state.step(-1),          // DPAD_LEFT
-        22 => e.state.step(1),           // DPAD_RIGHT
-        19 => e.state.page_shift(-1),    // DPAD_UP
-        20 => e.state.page_shift(1),     // DPAD_DOWN
-        24 => {}                         // VOLUME_UP
-        25 => {}                         // VOLUME_DOWN
-        _ => {}
+    let mut outcome = Outcome::None;
+    let mut persist = false;
+    {
+        let mut e = lock_engine(&arc);
+        match code {
+            // DPAD_LEFT / DPAD_RIGHT
+            21 => {
+                if e.state.esde {
+                    e.state.esde_step_system(-1)
+                } else {
+                    e.state.step(-1)
+                }
+            }
+            22 => {
+                if e.state.esde {
+                    e.state.esde_step_system(1)
+                } else {
+                    e.state.step(1)
+                }
+            }
+            // DPAD_UP / DPAD_DOWN
+            19 => {
+                if e.state.esde {
+                    e.state.esde_step(-1)
+                } else {
+                    e.state.page_shift(-1)
+                }
+            }
+            20 => {
+                if e.state.esde {
+                    e.state.esde_step(1)
+                } else {
+                    e.state.page_shift(1)
+                }
+            }
+            // DPAD_CENTER, ENTER, SPACE and BUTTON_A open a system or play a game
+            // in ES-DE mode, exactly like a tap.
+            23 | 66 | 62 | 96 if e.state.esde => outcome = e.state.esde_activate(),
+            // BACK on a controller closes the gamelist first.
+            4 if e.state.esde => {
+                e.state.esde_back();
+            }
+            24 => {} // VOLUME_UP
+            25 => {} // VOLUME_DOWN
+            _ => {}
+        }
+        if e.state.persist {
+            e.state.persist = false;
+            persist = true;
+        }
+        e.dirty = true;
+        e.version += 1;
+        arc.1.notify_all();
     }
-    e.dirty = true;
-    arc.1.notify_all();
+    if persist {
+        let (dir, snapshot) = {
+            let e = lock_engine(&arc);
+            (e.files_dir.clone(), e.state.clone())
+        };
+        save_all(&dir, &snapshot);
+    }
+    if let Outcome::Launch { package, slot } = outcome {
+        do_launch(&mut env, &this, &package, slot);
+    }
 }
 
 #[no_mangle]
@@ -476,6 +563,8 @@ pub extern "system" fn Java_com_nxslauncher_NxsActivity_nativeBack(_env: JNIEnv,
             changed = true;
         } else if e.state.overlay != crate::model::Overlay::None {
             e.state.overlay = crate::model::Overlay::None;
+        } else if e.state.esde_back() {
+            // ES-DE: back steps out of a system's gamelist first.
         } else if e.state.dual {
             e.state.dual = false;
             e.state.persist = true;

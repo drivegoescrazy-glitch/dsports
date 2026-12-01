@@ -15,6 +15,8 @@ use tiny_skia::{Color, Pixmap};
 pub enum LayerKey {
     /// Full-bleed backdrop for one app.
     Bg(usize, ImgId),
+    /// ES-DE top-screen artwork for the focused game, in the system's art mode.
+    EsdeBg(usize, ImgId, crate::model::ArtMode),
     /// Top bar, panel and any overlay; keyed by the state they were built from.
     Chrome(u64),
     /// One app's card artwork at its focused size.
@@ -56,6 +58,12 @@ pub fn layer_pixels(w: u32, h: u32) -> (u32, u32) {
 
 /// Builds an artwork-aware key for a full-screen game's backdrop.
 pub fn bg_key(state: &State, index: usize) -> LayerKey {
+    if state.esde {
+        // ES-DE fades into whichever art the system's choice calls for, so the
+        // key has to follow that choice as well as the app.
+        let (art, _) = crate::esde::focused_art(state);
+        return LayerKey::EsdeBg(index, art, crate::esde::art_mode(state));
+    }
     let art = state.apps.get(index)
         .map(|app| if app.hero != ImgId::None { app.hero } else { app.boxart })
         .unwrap_or(ImgId::None);
@@ -63,6 +71,19 @@ pub fn bg_key(state: &State, index: usize) -> LayerKey {
 }
 
 pub fn scene(state: &State) -> Scene {
+    // ES-DE mode is one artwork layer plus one static layer: no cards, no rim.
+    if state.esde {
+        let mut bg = Vec::with_capacity(1);
+        if state.selected_app().is_some() {
+            bg.push((state.selected, 1.0));
+        }
+        return Scene {
+            bg,
+            cards: Vec::new(),
+            rims: Vec::new(),
+            chrome: LayerKey::Chrome(crate::chrome_hash(state)),
+        };
+    }
     let visible = state.visible();
     let mut bg = Vec::with_capacity(2);
     if !visible.is_empty() {
@@ -124,6 +145,18 @@ pub fn card_pixels(state: &State, w: u32, h: u32) -> (u32, u32) {
 pub fn build_layer(state: &State, key: LayerKey, w: u32, h: u32, images: &Images) -> Option<Pixmap> {
     let ctx = Ctx::new(w as f32, h as f32);
     match key {
+        LayerKey::EsdeBg(i, art, mode) => {
+            let mut pixmap = Pixmap::new(w, h)?;
+            pixmap.fill(Color::BLACK);
+            let app = state.apps.get(i)?;
+            if crate::esde::focused_art(state).0 != art {
+                return None;
+            }
+            let mut cmds = Vec::with_capacity(8);
+            crate::esde::backdrop(&mut cmds, &ctx, art, app.seed, mode);
+            Painter::new(images).paint(&mut pixmap, &cmds);
+            Some(pixmap)
+        }
         LayerKey::Bg(i, art) => {
             let mut pixmap = Pixmap::new(w, h)?;
             pixmap.fill(Color::BLACK);

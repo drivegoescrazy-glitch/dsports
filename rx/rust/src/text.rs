@@ -1,6 +1,10 @@
 //! Text: the launcher ships no font, it borrows the platform one (Roboto on
 //! Android, DejaVu on the preview host) and rasterises outlines straight into
 //! the frame. No atlas, no system text APIs, no Kotlin.
+//!
+//! Two families ship in the APK: the launcher's own Inter faces and the ones
+//! Art Book Next (ES-DE) uses for its top screen — Mulish Light/Medium for copy
+//! and Changa One Italic for the system wordmarks.
 
 use ab_glyph::{Font, FontVec, PxScale, ScaleFont};
 use std::sync::OnceLock;
@@ -36,6 +40,19 @@ pub enum Weight {
     Bold,
 }
 
+/// Which bundled face to rasterise with.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Family {
+    /// The launcher's Inter faces (CardsNX home screen).
+    Interface,
+    /// Art Book Next's Mulish Light — body copy on the ES-DE screen.
+    MulishLight,
+    /// Art Book Next's Mulish Medium — selected rows and headings.
+    Mulish,
+    /// Art Book Next's Changa One Italic — system and gamelist wordmarks.
+    Changa,
+}
+
 impl Weight {
     fn host_paths(self) -> &'static [&'static str] {
         match self {
@@ -61,11 +78,14 @@ pub struct Fonts {
     regular: Option<FontVec>,
     medium: Option<FontVec>,
     bold: Option<FontVec>,
+    mulish_light: Option<FontVec>,
+    mulish: Option<FontVec>,
+    changa: Option<FontVec>,
 }
 
 static FONTS: OnceLock<Fonts> = OnceLock::new();
 
-/// Where the shell unpacked the bundled Inter faces (`<filesDir>/fonts`).
+/// Where the shell unpacked the bundled faces (`<filesDir>/fonts`).
 static FONT_DIR: OnceLock<String> = OnceLock::new();
 
 pub fn set_font_dir(dir: &str) {
@@ -83,56 +103,76 @@ fn load_first(paths: &[&str]) -> Option<FontVec> {
     None
 }
 
+/// One of the faces the APK ships. On the host the preview binary points
+/// `NXS_FONT_DIR` at `app/src/main/assets/fonts`, so a headless render uses the
+/// exact same files as the device.
+fn bundled(name: &str) -> Option<FontVec> {
+    #[cfg(target_os = "android")]
+    {
+        let dir = FONT_DIR.get().cloned().unwrap_or_default();
+        if dir.is_empty() {
+            return None;
+        }
+        load_first(&[format!("{dir}/fonts/{name}").as_str()])
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        if let Some(dir) = std::env::var("NXS_FONT_DIR").ok().filter(|d| !d.is_empty()) {
+            if let Some(font) = load_first(&[format!("{dir}/{name}").as_str()]) {
+                return Some(font);
+            }
+        }
+        load_first(&[format!("app/src/main/assets/fonts/{name}").as_str()])
+    }
+}
+
 impl Fonts {
     pub fn get() -> &'static Fonts {
         FONTS.get_or_init(|| {
             #[cfg(target_os = "android")]
-            let (regular, medium, bold) = {
-                let dir = FONT_DIR.get().cloned().unwrap_or_default();
-                // CardsNX ships Inter 500/600/700; anything else is a fallback.
-                let bundled = |name: &str| -> Option<FontVec> {
-                    if dir.is_empty() {
-                        return None;
-                    }
-                    load_first(&[format!("{dir}/fonts/{name}").as_str()])
-                };
-                (
-                    bundled("Inter-500.ttf").or_else(|| load_first(ANDROID_REGULAR)),
-                    bundled("Inter-600.ttf").or_else(|| load_first(ANDROID_MEDIUM)),
-                    bundled("Inter-700.ttf").or_else(|| load_first(ANDROID_BOLD)),
-                )
-            };
+            let (regular, medium, bold) = (
+                bundled("Inter-500.ttf").or_else(|| load_first(ANDROID_REGULAR)),
+                bundled("Inter-600.ttf").or_else(|| load_first(ANDROID_MEDIUM)),
+                bundled("Inter-700.ttf").or_else(|| load_first(ANDROID_BOLD)),
+            );
             #[cfg(not(target_os = "android"))]
-            let (regular, medium, bold) = {
-                // The preview binary can point at the APK's bundled faces, so a
-                // headless host renders exactly what the device will.
-                let dir = std::env::var("NXS_FONT_DIR").unwrap_or_default();
-                let bundled = |name: &str| -> Option<FontVec> {
-                    if dir.is_empty() {
-                        return None;
-                    }
-                    load_first(&[format!("{dir}/{name}").as_str()])
-                };
-                (
-                    bundled("Inter-500.ttf").or_else(|| load_first(Weight::Regular.host_paths())),
-                    bundled("Inter-600.ttf").or_else(|| load_first(Weight::Medium.host_paths())),
-                    bundled("Inter-700.ttf").or_else(|| load_first(Weight::Bold.host_paths())),
-                )
-            };
+            let (regular, medium, bold) = (
+                bundled("Inter-500.ttf").or_else(|| load_first(Weight::Regular.host_paths())),
+                bundled("Inter-600.ttf").or_else(|| load_first(Weight::Medium.host_paths())),
+                bundled("Inter-700.ttf").or_else(|| load_first(Weight::Bold.host_paths())),
+            );
             Fonts {
                 regular,
                 medium,
                 bold,
+                mulish_light: bundled("Mulish-Light.ttf"),
+                mulish: bundled("Mulish-Medium.ttf"),
+                changa: bundled("ChangaOne-Italic.ttf"),
             }
         })
     }
 
-    fn font(&self, weight: Weight) -> Option<&FontVec> {
-        match weight {
-            Weight::Regular => self.regular.as_ref(),
-            Weight::Medium => self.medium.as_ref().or(self.regular.as_ref()),
-            Weight::Bold => self
-                .bold
+    fn font(&self, weight: Weight, family: Family) -> Option<&FontVec> {
+        match family {
+            Family::Interface => match weight {
+                Weight::Regular => self.regular.as_ref(),
+                Weight::Medium => self.medium.as_ref().or(self.regular.as_ref()),
+                Weight::Bold => self
+                    .bold
+                    .as_ref()
+                    .or(self.medium.as_ref())
+                    .or(self.regular.as_ref()),
+            },
+            // Each ES-DE face ships one weight; weight falls back to the nearest
+            // bundled face and finally to Inter so text is never lost.
+            Family::MulishLight => self.mulish_light.as_ref().or(self.regular.as_ref()),
+            Family::Mulish => self
+                .mulish
+                .as_ref()
+                .or(self.mulish_light.as_ref())
+                .or(self.regular.as_ref()),
+            Family::Changa => self
+                .changa
                 .as_ref()
                 .or(self.medium.as_ref())
                 .or(self.regular.as_ref()),
@@ -142,7 +182,12 @@ impl Fonts {
 
 /// Horizontal advance of `text`, including kerning.
 pub fn measure(text: &str, size: f32, weight: Weight) -> f32 {
-    let Some(font) = Fonts::get().font(weight) else {
+    measure_in(text, size, weight, Family::Interface)
+}
+
+/// Horizontal advance of `text` in a specific family.
+pub fn measure_in(text: &str, size: f32, weight: Weight, family: Family) -> f32 {
+    let Some(font) = Fonts::get().font(weight, family) else {
         return 0.0;
     };
     let scaled = font.as_scaled(PxScale::from(size));
@@ -161,7 +206,7 @@ pub fn measure(text: &str, size: f32, weight: Weight) -> f32 {
 
 /// Baseline-relative vertical extent used to centre text in a row.
 pub fn ascent(size: f32, weight: Weight) -> f32 {
-    let Some(font) = Fonts::get().font(weight) else {
+    let Some(font) = Fonts::get().font(weight, Family::Interface) else {
         return 0.0;
     };
     font.as_scaled(PxScale::from(size)).ascent()
@@ -174,10 +219,11 @@ fn build_path(
     x: f32,
     baseline: f32,
     align: Align,
+    family: Family,
 ) -> Option<tiny_skia::Path> {
-    let font = Fonts::get().font(weight)?;
+    let font = Fonts::get().font(weight, family)?;
     let scaled = font.as_scaled(PxScale::from(size));
-    let width = measure(text, size, weight);
+    let width = measure_in(text, size, weight, family);
     let mut pen_x = match align {
         Align::Left => x,
         Align::Center => x - width * 0.5,
@@ -267,10 +313,36 @@ pub fn draw(
     weight: Weight,
     align: Align,
 ) {
+    draw_in(
+        pixmap,
+        text,
+        x,
+        baseline,
+        size,
+        color,
+        weight,
+        align,
+        Family::Interface,
+    );
+}
+
+/// `draw` in a specific family.
+#[allow(clippy::too_many_arguments)]
+pub fn draw_in(
+    pixmap: &mut Pixmap,
+    text: &str,
+    x: f32,
+    baseline: f32,
+    size: f32,
+    color: Color,
+    weight: Weight,
+    align: Align,
+    family: Family,
+) {
     if text.is_empty() || size <= 0.0 {
         return;
     }
-    let Some(path) = build_path(text, size, weight, x, baseline, align) else {
+    let Some(path) = build_path(text, size, weight, x, baseline, align, family) else {
         return;
     };
     let mut paint = Paint::default();
@@ -281,14 +353,19 @@ pub fn draw(
 
 /// Trims `text` with an ellipsis until it fits `max_width`.
 pub fn ellipsize(text: &str, max_width: f32, size: f32, weight: Weight) -> String {
-    if measure(text, size, weight) <= max_width {
+    ellipsize_in(text, max_width, size, weight, Family::Interface)
+}
+
+/// `ellipsize` in a specific family.
+pub fn ellipsize_in(text: &str, max_width: f32, size: f32, weight: Weight, family: Family) -> String {
+    if measure_in(text, size, weight, family) <= max_width {
         return text.to_string();
     }
     let ellipsis = "\u{2026}";
     let mut out = String::new();
     for ch in text.chars() {
         let candidate = format!("{out}{ch}{ellipsis}");
-        if measure(&candidate, size, weight) > max_width {
+        if measure_in(&candidate, size, weight, family) > max_width {
             break;
         }
         out.push(ch);
@@ -297,6 +374,7 @@ pub fn ellipsize(text: &str, max_width: f32, size: f32, weight: Weight) -> Strin
     out
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn draw_ellipsized(
     pixmap: &mut Pixmap,
     text: &str,

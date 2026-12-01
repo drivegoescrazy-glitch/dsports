@@ -1,6 +1,6 @@
 [package]
 name = "nxs"
-version = "1.1.0"
+version = "1.24.0"
 edition = "2021"
 description = "NXS Launcher - native Rust port of the CardsNX layout"
 

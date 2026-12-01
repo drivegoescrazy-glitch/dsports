@@ -1,5 +1,6 @@
 //! Host renderer: draws the exact same scene as the device and writes a PNG.
-//! `cargo run --bin nxs-preview -- [--dual] [--settings] [--w 1920] [--h 1080] out.png`
+//! `cargo run --bin nxs-preview -- [--dual] [--settings] [--esde] [--esde-games]
+//! [--w 1920] [--h 1080] out.png`
 
 use nxs::model::{demo_apps, AppEntry, Overlay, State};
 use nxs::scene::{rect, Cmd, Images};
@@ -61,6 +62,9 @@ fn main() {
     let mut settings = false;
     let mut pulse = false;
     let mut pulse_bottom = false;
+    let mut esde = false;
+    let mut esde_games = false;
+    let mut esde_box = false;
     let mut out = "docs/v102-home.png".to_string();
     let mut i = 0;
     while i < args.len() {
@@ -71,6 +75,15 @@ fn main() {
             "--pulse-bottom" => {
                 pulse_bottom = true;
                 dual = true;
+            }
+            "--esde" => esde = true,
+            "--esde-box" => {
+                esde = true;
+                esde_box = true;
+            }
+            "--esde-games" => {
+                esde = true;
+                esde_games = true;
             }
             "--w" => {
                 i += 1;
@@ -111,6 +124,23 @@ fn main() {
     // Start on the second card so the coverflow reads like the reference.
     state.selected = 1;
     state.scroll = 1.0;
+    if esde_box {
+        state.esde_art = [nxs::model::ArtMode::BoxArt; 4];
+    }
+    if esde {
+        state.esde = true;
+        state.esde_system = 0;
+        state.esde_open = esde_games;
+        if let Some(first) = state.esde_games().first().copied() {
+            state.selected = first;
+        }
+        if esde_games {
+            // Show a few rows down so the list reads as a running column.
+            state.selected = state.esde_games().get(2).copied().unwrap_or(state.selected);
+            state.esde_scroll = 1.0;
+            state.esde_target = 1.0;
+        }
+    }
 
     let pixmap = nxs::render(&state, w, h, &images).expect("render");
     if let Some(parent) = std::path::Path::new(&out).parent() {

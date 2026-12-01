@@ -31,6 +31,8 @@ pub struct Gradient {
 pub enum Fill {
     Solid(Color),
     Vertical(Gradient),
+    /// Left-to-right gradient; used for the ES-DE list's fade into the artwork.
+    Horizontal(Gradient),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -72,6 +74,18 @@ pub enum Cmd {
         color: Color,
         weight: Weight,
         align: Align,
+    },
+    /// Text in one of the bundled faces (the ES-DE views use the theme's own
+    /// Mulish and Changa One instead of the launcher's Inter).
+    Label {
+        text: String,
+        x: f32,
+        baseline: f32,
+        size: f32,
+        color: Color,
+        weight: Weight,
+        align: Align,
+        family: text::Family,
     },
     Line {
         x0: f32,
@@ -155,6 +169,17 @@ fn paint_for(fill: Fill, r: Rect) -> Paint<'static> {
             if let Some(shader) = LinearGradient::new(
                 Point::from_xy(r.left(), r.top()),
                 Point::from_xy(r.left(), r.bottom().max(r.top() + 0.01)),
+                vec![GradientStop::new(0.0, g.top), GradientStop::new(1.0, g.bottom)],
+                SpreadMode::Pad,
+                Transform::identity(),
+            ) {
+                paint.shader = shader;
+            }
+        }
+        Fill::Horizontal(g) => {
+            if let Some(shader) = LinearGradient::new(
+                Point::from_xy(r.left(), r.top()),
+                Point::from_xy(r.right().max(r.left() + 0.01), r.top()),
                 vec![GradientStop::new(0.0, g.top), GradientStop::new(1.0, g.bottom)],
                 SpreadMode::Pad,
                 Transform::identity(),
@@ -260,6 +285,43 @@ fn paint_gradient(pixmap: &mut Pixmap, dst: Rect, radius: f32, g: Gradient) {
             }
             let cover = corner_cover(i, j, w, h, radius);
             let idx = row + (px * 4) as usize;
+            blend(&mut data[idx..idx + 4], src, cover);
+        }
+    }
+}
+
+/// Left-to-right gradient, the mirror of `paint_gradient`.
+fn paint_gradient_h(pixmap: &mut Pixmap, dst: Rect, radius: f32, g: Gradient) {
+    let x0 = dst.left().round() as i32;
+    let y0 = dst.top().round() as i32;
+    let w = dst.width().round() as i32;
+    let h = dst.height().round() as i32;
+    if w <= 0 || h <= 0 {
+        return;
+    }
+    let (pw, ph) = (pixmap.width() as i32, pixmap.height() as i32);
+    let left = premultiplied(g.top);
+    let right = premultiplied(g.bottom);
+    let data = pixmap.data_mut();
+    for i in 0..w {
+        let px = x0 + i;
+        if px < 0 || px >= pw {
+            continue;
+        }
+        let t = (i as f32 + 0.5) / w as f32;
+        let src = [
+            left[0] + (right[0] - left[0]) * t,
+            left[1] + (right[1] - left[1]) * t,
+            left[2] + (right[2] - left[2]) * t,
+            left[3] + (right[3] - left[3]) * t,
+        ];
+        for j in 0..h {
+            let py = y0 + j;
+            if py < 0 || py >= ph {
+                continue;
+            }
+            let cover = corner_cover(i, j, w, h, radius);
+            let idx = ((py * pw + px) * 4) as usize;
             blend(&mut data[idx..idx + 4], src, cover);
         }
     }
@@ -372,6 +434,9 @@ impl<'a> Painter<'a> {
                         Some(Fill::Vertical(g)) => {
                             paint_gradient(pixmap, *r, *radius, *g);
                         }
+                        Some(Fill::Horizontal(g)) => {
+                            paint_gradient_h(pixmap, *r, *radius, *g);
+                        }
                         Some(Fill::Solid(color)) => {
                             if let Some(path) = rrect_path(*r, *radius) {
                                 let mut paint = Paint::default();
@@ -467,6 +532,20 @@ impl<'a> Painter<'a> {
                     align,
                 } => {
                     text::draw(pixmap, text, *x, *baseline, *size, *color, *weight, *align);
+                }
+                Cmd::Label {
+                    text: label_text,
+                    x,
+                    baseline,
+                    size,
+                    color,
+                    weight,
+                    align,
+                    family,
+                } => {
+                    text::draw_in(
+                        pixmap, label_text, *x, *baseline, *size, *color, *weight, *align, *family,
+                    );
                 }
                 Cmd::Line {
                     x0,

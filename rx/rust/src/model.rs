@@ -46,6 +46,46 @@ impl LaunchScreen {
     }
 }
 
+/// Which artwork a system's gamelist fades into.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
+pub enum ArtMode {
+    /// The game's own picture (its hero artwork, or the box art when there is
+    /// no hero image).
+    Picture,
+    /// The game's box art.
+    BoxArt,
+}
+
+impl ArtMode {
+    pub fn label(self) -> &'static str {
+        match self {
+            ArtMode::Picture => "Picture",
+            ArtMode::BoxArt => "Box art",
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            ArtMode::Picture => "picture",
+            ArtMode::BoxArt => "box",
+        }
+    }
+
+    pub fn from_str(text: &str) -> ArtMode {
+        match text.trim().to_ascii_lowercase().as_str() {
+            "box" => ArtMode::BoxArt,
+            _ => ArtMode::Picture,
+        }
+    }
+
+    fn toggle(self) -> ArtMode {
+        match self {
+            ArtMode::Picture => ArtMode::BoxArt,
+            ArtMode::BoxArt => ArtMode::Picture,
+        }
+    }
+}
+
 /// The physical display layout reported by Android. `swap` exists because a few
 /// dual-screen handhelds expose the bottom panel as the primary display.
 #[derive(Clone, Copy, Debug)]
@@ -156,6 +196,20 @@ pub struct State {
     pub status: StatusBar,
     /// Dual-screen layout: cards on top, PULSE + widgets below.
     pub dual: bool,
+    /// ES-DE mode: the top screen is a port of Art Book Next (system menu with
+    /// the games inside it, and a gamelist that fades into the artwork). The
+    /// bottom screen keeps the widget stack either way.
+    pub esde: bool,
+    /// ES-DE: inside a system's gamelist (false = the system menu).
+    pub esde_open: bool,
+    /// ES-DE: the focused system, as an index into `esde_systems()`.
+    pub esde_system: usize,
+    /// ES-DE: gamelist scroll, in rows.
+    pub esde_scroll: f32,
+    /// ES-DE: row the list is easing toward.
+    pub esde_target: f32,
+    /// ES-DE: per-system art choice, indexed by `Page::index()`.
+    pub esde_art: [ArtMode; 4],
     /// Detected physical displays and which one the user calls the top panel.
     pub displays: Displays,
     /// PULSE underclocker state and detected hardware.
@@ -225,6 +279,12 @@ impl State {
             sort: Sort::Recent,
             status: StatusBar::default(),
             dual: false,
+            esde: false,
+            esde_open: false,
+            esde_system: 0,
+            esde_scroll: 0.0,
+            esde_target: 0.0,
+            esde_art: [ArtMode::Picture; 4],
             displays: Displays::default(),
             pulse: PulseState::new(),
             overlay: Overlay::None,
@@ -247,6 +307,14 @@ impl State {
             self.selected = self.apps.len() - 1;
         }
         self.hit.clear();
+        // The systems can change shape when the app list does.
+        let systems = self.esde_systems().len();
+        if systems == 0 {
+            self.esde_system = 0;
+            self.esde_open = false;
+        } else if self.esde_system >= systems {
+            self.esde_system = systems - 1;
+        }
         // Keep the row on whatever card stayed selected after the swap.
         let pos = self
             .visible()
@@ -268,6 +336,231 @@ impl State {
         }
         self.scroll = 0.0;
         self.scroll_target = 0.0;
+    }
+
+    /// True when the top and bottom screens each get their own half of the
+    /// design grid. ES-DE mode always keeps the bottom screen.
+    pub fn split(&self) -> bool {
+        self.dual || self.esde
+    }
+
+    // ---------------------------------------------------------------- ES-DE
+
+    /// The systems the Art Book Next system menu shows, each with its games.
+    /// Systems without games are dropped, exactly like the theme hides empty
+    /// systems.
+    pub fn esde_systems(&self) -> Vec<(Page, Vec<usize>)> {
+        let n = self.apps.len();
+        let mut games: Vec<usize> = (0..n)
+            .filter(|i| {
+                let app = &self.apps[*i];
+                !app.is_media && (app.is_game || known_game(&app.package, &app.label))
+            })
+            .collect();
+        // Android apps hardly ever declare android:category="game", so a shelf
+        // built only from the declared category comes back empty on a real
+        // device. When nothing declares itself a game, every non-media app is
+        // a game and the Apps system steps aside instead of duplicating it.
+        let fallback = games.is_empty();
+        if fallback {
+            games = (0..n).filter(|i| !self.apps[*i].is_media).collect();
+        }
+        let apps: Vec<usize> = if fallback {
+            Vec::new()
+        } else {
+            (0..n)
+                .filter(|i| !self.apps[*i].is_media && !games.contains(i))
+                .collect()
+        };
+        let media: Vec<usize> = (0..n).filter(|i| self.apps[*i].is_media).collect();
+        let all: Vec<usize> = (0..n).collect();
+        let mut systems = vec![
+            (Page::Games, self.sort_indices(games)),
+            (Page::Apps, self.sort_indices(apps)),
+            (Page::Media, self.sort_indices(media)),
+            (Page::All, self.sort_indices(all)),
+        ];
+        systems.retain(|(_, games)| !games.is_empty());
+        systems
+    }
+
+    /// The focused system, clamped to the systems that exist right now.
+    pub fn esde_page(&self) -> Page {
+        let systems = self.esde_systems();
+        if systems.is_empty() {
+            return self.page.clone();
+        }
+        let index = self.esde_system.min(systems.len() - 1);
+        systems[index].0.clone()
+    }
+
+    /// The focused system's games, in display order.
+    pub fn esde_games(&self) -> Vec<usize> {
+        let systems = self.esde_systems();
+        if systems.is_empty() {
+            return Vec::new();
+        }
+        let index = self.esde_system.min(systems.len() - 1);
+        systems[index].1.clone()
+    }
+
+    /// The art choice of the focused system.
+    pub fn esde_art_mode(&self) -> ArtMode {
+        self.esde_art[self.esde_page().index()]
+    }
+
+    /// Moves the system menu, wrapping like the theme's carousel.
+    pub fn esde_shift_system(&mut self, delta: i32) {
+        let systems = self.esde_systems();
+        if systems.is_empty() {
+            return;
+        }
+        let n = systems.len() as i32;
+        let next = (self.esde_system as i32 + delta).rem_euclid(n);
+        self.esde_system = next as usize;
+        let games = self.esde_games();
+        if let Some(first) = games.first().copied() {
+            self.selected = first;
+        }
+        self.esde_scroll = 0.0;
+        self.esde_target = 0.0;
+    }
+
+    /// Left/right: the system, in either view.
+    pub fn esde_step_system(&mut self, delta: i32) {
+        self.esde_shift_system(delta);
+    }
+
+    /// Up/down: the gamelist row, or the system while the menu is open.
+    pub fn esde_step(&mut self, delta: i32) {
+        if !self.esde_open {
+            self.esde_shift_system(delta);
+            return;
+        }
+        let games = self.esde_games();
+        if games.is_empty() {
+            return;
+        }
+        let pos = games.iter().position(|i| *i == self.selected).unwrap_or(0) as i32;
+        let next = (pos + delta).clamp(0, games.len() as i32 - 1);
+        self.selected = games[next as usize];
+        // Keep the focused row inside the five-row window.
+        let rows = crate::theme::esde::ROWS as f32;
+        if next as f32 > self.esde_target + rows - 1.0 {
+            self.esde_target = next as f32 - rows + 1.0;
+        }
+        if (next as f32) < self.esde_target {
+            self.esde_target = next as f32;
+        }
+    }
+
+    /// Opens the focused system's gamelist.
+    pub fn esde_open_system(&mut self) {
+        if self.esde_games().is_empty() {
+            return;
+        }
+        self.esde_open = true;
+        self.esde_scroll = 0.0;
+        self.esde_target = 0.0;
+        if let Some(first) = self.esde_games().first().copied() {
+            self.selected = first;
+        }
+    }
+
+    /// Also mirrors the system menu onto the CardsNX page, so leaving ES-DE
+    /// mode lands on the shelf the user was just in.
+    fn sync_page_to_esde(&mut self) {
+        let page = self.esde_page();
+        if self.page != page {
+            self.page = page;
+        }
+    }
+
+    /// Switches the focused system's artwork between picture and box art.
+    pub fn esde_cycle_art(&mut self) {
+        let slot = self.esde_page().index();
+        self.esde_art[slot] = self.esde_art[slot].toggle();
+        self.persist = true;
+    }
+
+    /// Enter / A: open the system, or play the focused game.
+    pub fn esde_activate(&mut self) -> Outcome {
+        if !self.esde_open {
+            self.esde_open_system();
+            self.sync_page_to_esde();
+            return Outcome::None;
+        }
+        self.launch_outcome().unwrap_or(Outcome::None)
+    }
+
+    /// Back inside ES-DE mode: closes the gamelist. Returns true when consumed.
+    pub fn esde_back(&mut self) -> bool {
+        if !self.esde {
+            return false;
+        }
+        if self.esde_open {
+            self.esde_open = false;
+            return true;
+        }
+        false
+    }
+
+    fn esde_touch(&mut self, x: f32, y: f32) -> Outcome {
+        use crate::esde::Hit;
+        match crate::esde::hit(self, x, y) {
+            Hit::Gear => {
+                self.overlay = Overlay::Settings;
+                Outcome::None
+            }
+            Hit::Power => {
+                if self.split() {
+                    self.pulse.bottom = !self.pulse.bottom;
+                    if self.pulse.bottom {
+                        self.overlay = Overlay::None;
+                    }
+                } else {
+                    self.pulse.open = true;
+                    self.overlay = Overlay::None;
+                }
+                self.persist = true;
+                Outcome::None
+            }
+            Hit::ArtChip => {
+                self.esde_cycle_art();
+                Outcome::None
+            }
+            Hit::System(index) => {
+                if index != self.esde_system {
+                    self.esde_system = index;
+                    if let Some(first) = self.esde_games().first().copied() {
+                        self.selected = first;
+                    }
+                    self.esde_scroll = 0.0;
+                    self.esde_target = 0.0;
+                }
+                self.esde_open_system();
+                self.sync_page_to_esde();
+                Outcome::None
+            }
+            Hit::Row(index) => {
+                if index == self.selected {
+                    self.launch_outcome().unwrap_or(Outcome::None)
+                } else {
+                    self.selected = index;
+                    let games = self.esde_games();
+                    let pos = games.iter().position(|i| *i == index).unwrap_or(0) as f32;
+                    let rows = crate::theme::esde::ROWS as f32;
+                    if pos > self.esde_target + rows - 1.0 {
+                        self.esde_target = pos - rows + 1.0;
+                    }
+                    if pos < self.esde_target {
+                        self.esde_target = pos;
+                    }
+                    Outcome::None
+                }
+            }
+            Hit::None => Outcome::None,
+        }
     }
 
     pub fn press(&mut self, x: f32, y: f32) {
@@ -323,7 +616,7 @@ impl State {
         }
         // In dual-screen mode the compact PULSE panel replaces the widgets in
         // the bottom screen area; the cards above keep working normally.
-        if self.dual && self.pulse.bottom && y >= 520.0 {
+        if self.split() && self.pulse.bottom && y >= 520.0 {
             let game = self.selected_app().map(|a| (a.label.clone(), a.package.clone()));
             let hit = self.pulse.hit_bottom(
                 x,
@@ -334,6 +627,10 @@ impl State {
         }
         if self.overlay == Overlay::Settings {
             return self.settings_hit(x, y);
+        }
+        // ES-DE mode owns the whole top screen: no cards, no CardsNX chrome.
+        if self.esde {
+            return self.esde_touch(x, y);
         }
         // Horizontal swipe pages through the row.
         if let Some(g) = gesture {
@@ -417,12 +714,42 @@ impl State {
     }
 
     fn settings_hit(&mut self, x: f32, y: f32) -> Outcome {
+        // ES-DE mode: the Art Book Next top screen.
+        if inside(x, y, 800.0, 254.0, 140.0, 54.0) {
+            self.esde = !self.esde;
+            if self.esde {
+                // Entering ES-DE mode picks up the shelf that was focused.
+                self.esde_system = self
+                    .esde_systems()
+                    .iter()
+                    .position(|(page, _)| *page == self.page)
+                    .unwrap_or(0);
+                self.esde_open = false;
+                self.esde_scroll = 0.0;
+                self.esde_target = 0.0;
+                if let Some(first) = self.esde_games().first().copied() {
+                    self.selected = first;
+                }
+            } else {
+                // Leaving ES-DE mode re-centres the card row on the selection.
+                self.esde_open = false;
+                let pos = self
+                    .visible()
+                    .iter()
+                    .position(|i| *i == self.selected)
+                    .unwrap_or(0) as f32;
+                self.scroll = pos;
+                self.scroll_target = pos;
+            }
+            self.persist = true;
+            return Outcome::None;
+        }
         // Per-game launch screen.
-        let screen = if inside(x, y, 356.0, 304.0, 164.0, 64.0) {
+        let screen = if inside(x, y, 356.0, 432.0, 164.0, 64.0) {
             Some(LaunchScreen::Auto)
-        } else if inside(x, y, 532.0, 304.0, 168.0, 64.0) {
+        } else if inside(x, y, 532.0, 432.0, 168.0, 64.0) {
             Some(LaunchScreen::Top)
-        } else if inside(x, y, 712.0, 304.0, 188.0, 64.0) {
+        } else if inside(x, y, 712.0, 432.0, 188.0, 64.0) {
             Some(LaunchScreen::Bottom)
         } else {
             None
@@ -435,7 +762,7 @@ impl State {
             return Outcome::None;
         }
         // Which physical panel "top" means on this device.
-        if inside(x, y, 356.0, 388.0, 584.0, 56.0) {
+        if inside(x, y, 356.0, 492.0, 584.0, 52.0) {
             self.displays.swap = !self.displays.swap;
             self.persist = true;
             return Outcome::None;
@@ -451,7 +778,7 @@ impl State {
             }
             return Outcome::None;
         }
-        if inside(x, y, 800.0, 518.0, 140.0, 54.0) {
+        if inside(x, y, 800.0, 596.0, 140.0, 54.0) {
             self.dual = !self.dual;
             if !self.dual {
                 self.pulse.bottom = false;
@@ -459,7 +786,7 @@ impl State {
             self.persist = true;
             return Outcome::None;
         }
-        if inside(x, y, 356.0, 724.0, 280.0, 64.0) {
+        if inside(x, y, 356.0, 758.0, 280.0, 60.0) {
             self.pulse.open = true;
             self.pulse.bottom = false;
             self.overlay = Overlay::None;
@@ -474,7 +801,7 @@ impl State {
         if inside(x, y, 1286.0, 428.0, 250.0, 64.0) {
             return Outcome::PickImage(1);
         }
-        if inside(x, y, 356.0, 860.0, 220.0, 76.0) {
+        if inside(x, y, 356.0, 852.0, 220.0, 72.0) {
             self.overlay = Overlay::None;
         }
         Outcome::None
@@ -522,7 +849,7 @@ impl State {
         // Android apps hardly ever declare android:category="game", so the
         // Games page is the whole shelf (as CardsNX's HOME is) rather than a
         // filter that comes back empty. Apps/Media stay narrower views.
-        let mut idx: Vec<usize> = self
+        let idx: Vec<usize> = self
             .apps
             .iter()
             .enumerate()
@@ -533,10 +860,24 @@ impl State {
             })
             .map(|(i, _)| i)
             .collect();
+        self.sort_indices(idx)
+    }
+
+    /// Applies the current sort to a set of app indices.
+    fn sort_indices(&self, mut idx: Vec<usize>) -> Vec<usize> {
         match self.sort {
-            Sort::Name => idx.sort_by(|a, b| self.apps[*a].label.to_lowercase().cmp(&self.apps[*b].label.to_lowercase())),
+            Sort::Name => idx.sort_by(|a, b| {
+                self.apps[*a]
+                    .label
+                    .to_lowercase()
+                    .cmp(&self.apps[*b].label.to_lowercase())
+            }),
             Sort::Size => idx.sort_by(|a, b| self.apps[*b].size_bytes.cmp(&self.apps[*a].size_bytes)),
-            Sort::Recent => idx.sort_by(|a, b| self.apps[*b].last_played_min.cmp(&self.apps[*a].last_played_min)),
+            Sort::Recent => idx.sort_by(|a, b| {
+                self.apps[*b]
+                    .last_played_min
+                    .cmp(&self.apps[*a].last_played_min)
+            }),
         }
         idx
     }
@@ -561,10 +902,23 @@ impl State {
     /// Eases the row toward its target. Returns true while it is still moving,
     /// so the render thread knows to paint another frame.
     pub fn tick(&mut self, dt_ms: f32) -> bool {
+        let mut moving = false;
+        // The ES-DE gamelist eases with the same curve as the card row.
+        if self.esde {
+            let delta = self.esde_target - self.esde_scroll;
+            if delta.abs() < 0.01 {
+                self.esde_scroll = self.esde_target;
+            } else {
+                let speed = self.scroll_speed.clamp(1.0, 8.0);
+                let k = 1.0 - (-(dt_ms.max(0.1) * speed) / 55.0).exp();
+                self.esde_scroll += delta * k.clamp(0.0, 1.0);
+                moving = true;
+            }
+        }
         let delta = self.scroll_target - self.scroll;
         if delta.abs() < 0.002 {
             self.scroll = self.scroll_target;
-            return false;
+            return moving;
         }
         // Scale the existing frame-rate independent easing by the saved speed.
         let speed = self.scroll_speed.clamp(1.0, 8.0);
@@ -576,6 +930,60 @@ impl State {
 
 fn inside(x: f32, y: f32, rx: f32, ry: f32, rw: f32, rh: f32) -> bool {
     x >= rx && x <= rx + rw && y >= ry && y <= ry + rh
+}
+
+/// Packages and labels that mean "this is a game or a game front-end", for the
+/// ES-DE system menu. Android's own category is used first; this list only
+/// rescues the apps that never declare one.
+const GAME_HINTS: &[&str] = &[
+    "retroarch",
+    "dolphin",
+    "duckstation",
+    "ppsspp",
+    "citra",
+    "melon",
+    "desmume",
+    "dras",
+    "drastic",
+    "mupen",
+    "snes9x",
+    "mgba",
+    "flycast",
+    "redream",
+    "aether",
+    "nethersx2",
+    "epsxe",
+    "yuzu",
+    "sudachi",
+    "ryujinx",
+    "skyline",
+    "winlator",
+    "mobox",
+    "gamehub",
+    "chiaki",
+    "moonlight",
+    "psplay",
+    "vita3k",
+    "cemu",
+    "mesen",
+    "kega",
+    "picodrive",
+    "swanstation",
+    "pcsx",
+    "emulationstation",
+    "daijisho",
+    "es-de",
+    "steam",
+    "emulator",
+];
+
+/// True when a package or label looks like a game or a games front-end.
+pub fn known_game(package: &str, label: &str) -> bool {
+    let package = package.to_lowercase();
+    let label = label.to_lowercase();
+    GAME_HINTS
+        .iter()
+        .any(|hint| package.contains(hint) || label.contains(hint))
 }
 
 pub fn demo_apps() -> Vec<AppEntry> {
@@ -612,6 +1020,119 @@ pub fn demo_apps() -> Vec<AppEntry> {
             seed: (i as u32 * 47) % 360,
         })
         .collect()
+}
+
+#[cfg(test)]
+mod esde_tests {
+    use super::{demo_apps, ArtMode, Outcome, Overlay, Page, State};
+
+    fn esde_state() -> State {
+        let mut state = State::new(demo_apps());
+        state.esde = true;
+        state
+    }
+
+    #[test]
+    fn esde_toggle_lives_in_settings_and_persists() {
+        let mut state = State::new(demo_apps());
+        state.overlay = Overlay::Settings;
+        state.touch_end(870.0, 280.0, false, 0, 10);
+        assert!(state.esde);
+        assert!(state.persist);
+        assert!(state.split());
+        state.touch_end(870.0, 280.0, false, 0, 10);
+        assert!(!state.esde);
+    }
+
+    #[test]
+    fn esde_mode_keeps_the_bottom_screen() {
+        let state = esde_state();
+        assert!(state.split());
+        assert!(!state.dual);
+    }
+
+    #[test]
+    fn systems_hold_games_and_avoid_duplicates() {
+        let state = esde_state();
+        let systems = state.esde_systems();
+        assert!(systems.iter().any(|(page, _)| *page == Page::Games));
+        // Every app appears in All, and no system is ever empty.
+        let all = systems.iter().find(|(page, _)| *page == Page::All).unwrap();
+        assert_eq!(all.1.len(), state.apps.len());
+        assert!(systems.iter().all(|(_, games)| !games.is_empty()));
+        // Games and Apps never contain the same app.
+        let games = systems.iter().find(|(page, _)| *page == Page::Games).map(|s| s.1.clone()).unwrap_or_default();
+        let apps = systems.iter().find(|(page, _)| *page == Page::Apps).map(|s| s.1.clone()).unwrap_or_default();
+        assert!(games.iter().all(|i| !apps.contains(i)));
+    }
+
+    #[test]
+    fn tapping_a_system_opens_its_gamelist_then_plays_on_enter() {
+        let mut state = esde_state();
+        // The carousel row sits around y 395.
+        state.touch_end(960.0, 395.0, false, 0, 10);
+        assert!(state.esde_open);
+        let games = state.esde_games();
+        assert_eq!(state.selected, games[0]);
+        match state.esde_activate() {
+            Outcome::Launch { package, .. } => assert_eq!(package, state.apps[games[0]].package),
+            other => panic!("expected a launch, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn arrow_keys_walk_the_gamelist_and_keep_it_in_view() {
+        let mut state = esde_state();
+        state.esde_open = true;
+        state.selected = state.esde_games()[0];
+        for _ in 0..6 {
+            state.esde_step(1);
+        }
+        let games = state.esde_games();
+        assert_eq!(state.selected, games[6]);
+        // Six rows down means the window has scrolled even before it settles.
+        assert!((state.esde_target - 2.0).abs() < 0.01);
+        state.esde_step(-8);
+        assert_eq!(state.selected, games[0]);
+        assert!(state.esde_target.abs() < 0.01);
+    }
+
+    #[test]
+    fn back_steps_out_of_the_gamelist_first() {
+        let mut state = esde_state();
+        state.esde_open = true;
+        assert!(state.esde_back());
+        assert!(!state.esde_open);
+        assert!(!state.esde_back());
+    }
+
+    #[test]
+    fn systems_wrap_around_like_the_carousel() {
+        let mut state = esde_state();
+        let count = state.esde_systems().len();
+        state.esde_step_system(-1);
+        assert_eq!(state.esde_system, count - 1);
+        state.esde_step_system(1);
+        assert_eq!(state.esde_system, 0);
+    }
+
+    #[test]
+    fn art_choice_is_per_system_and_persisted() {
+        let mut state = esde_state();
+        state.esde_system = 0;
+        let first = state.esde_page();
+        state.esde_cycle_art();
+        assert_eq!(state.esde_art_mode(), ArtMode::BoxArt);
+        assert!(state.persist);
+        // Another system keeps its own choice.
+        if state.esde_systems().len() > 1 {
+            state.esde_system = 1;
+            let other = state.esde_page();
+            if other != first {
+                assert_eq!(state.esde_art_mode(), ArtMode::Picture);
+            }
+        }
+    }
 }
 
 #[cfg(test)]
@@ -656,7 +1177,7 @@ mod scroll_speed_tests {
         let mut state = State::new(demo_apps());
         state.overlay = Overlay::Settings;
         state.selected = 0;
-        let outcome = state.touch_end(600.0, 330.0, false, 0, 10);
+        let outcome = state.touch_end(600.0, 460.0, false, 0, 10);
         assert!(matches!(outcome, super::Outcome::None));
         assert_eq!(state.apps[0].screen, LaunchScreen::Top);
         assert!(state.persist);
