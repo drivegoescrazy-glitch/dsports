@@ -447,7 +447,7 @@ pub(crate) fn settings(out: &mut Vec<Cmd>, ctx: &Ctx, state: &State) {
     label(
         out,
         ctx,
-        "Art Book Next top screen: a system menu with the games inside.",
+        "Art Book Next: system menu and gamelist.",
         356.0,
         314.0,
         19.0,
@@ -541,7 +541,7 @@ pub(crate) fn settings(out: &mut Vec<Cmd>, ctx: &Ctx, state: &State) {
     label(
         out,
         ctx,
-        "Cards on top, PULSE and widgets in the bottom screen area.",
+        "Cards on top, PULSE and widgets below.",
         356.0,
         654.0,
         21.0,
