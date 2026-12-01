@@ -9,9 +9,9 @@ frame.
 ## What ships
 
 - **ES-DE mode** — a full port of [Art Book Next](https://github.com/anthonycaccese/art-book-next-es-de)
-  for the top screen: a system menu whose systems carry their own games, and a
-  gamelist that runs down the right-hand side and fades into the selected
-  game's picture or box art. The bottom screen keeps the widget stack. See
+  for the top screen: the theme's artwork carousel for the system menu, and its
+  gamelist with the list column holding the games and the artwork on the page
+  beside it. The bottom screen keeps the widget stack. See
   [ES-DE mode](#es-de-mode-art-book-next) below.
 - **Exact CardsNX layout** — coverflow card row with a focused card rim, glass
   info panel (icon, title, meta, version chip, Play pill, overflow, layout
@@ -41,35 +41,46 @@ info panel, no circular top bar — the top screen is the theme.
 
 ![System menu](docs/v124-esde-systems.png)
 
-The **system menu** is the theme's: the focused system's wordmark set in Changa
-One Italic over its own artwork, the game count underneath, and a carousel of
-every system across the bottom. Systems hold their games — Games, Apps, Media
+The **system menu** is the theme's carousel: every system is a full-height
+artwork tile (`itemSize 1 1`, the theme's own 454×1080 portrait), the focused
+one centred with its neighbours filling the strip either side, all drawn at
+`systemArtColor` `ffffffdd` over `systemBackgroundColor`. The focused system's
+logo lockup sits in the middle — here the system name set in the theme's logo
+face, Changa One Italic. Systems hold their games — Games, Apps, Media
 and All — and a system with no games is hidden, as the theme does. Games come
 from Android's `category="game"` first and from a known emulator/front-end list
 second, so a device that declares nothing still gets a full Games shelf.
 
 ![Gamelist](docs/v124-esde-games.png)
 
-The **gamelist** lists the system's games down the right-hand column, fading
-into the selected game's picture on the left. **Art: picture / box art** in the
-header switches what that picture is, per system, and the choice is saved.
+The **gamelist** is `gamelist-list-screenshot-marquee`: a `111111` column with
+the system logo and the game list, and the selected game's screenshot owning
+the rest of the page on its `222222` field — cropped, bleeding to the edges.
 
 ![Box art cover](docs/v124-esde-boxart.png)
 
-A screenshot fills the strip; a box art cover keeps its own portrait shape on
-the page, with a dimmed echo of it behind, so a cover is never stretched across
-the panel.
+**Art: picture / box art** at the foot of the column switches that variant for
+`gamelist-list-cover`, per system, and the choice is saved. In cover mode the
+field drops to `111111` and the cover is contained at `imageMaxSize` with
+`imageCornerRadius 0.005`, so a portrait cover is never stretched across the
+page.
 
-- Touch: tap a system to open it, tap a game to select it, tap it again to play.
-- Controller: d-pad up/down walks the list, left/right changes system, A/Enter
+- Touch: tap a system to bring it to the centre, tap the centred one to open
+  it, tap a game to select it, tap it again to play.
+- Controller: d-pad left/right changes system, up/down walks the list, A/Enter
   opens a system or plays a game, B/Back returns to the system menu.
-- The power button still opens PULSE (full panel, or the compact tuner in the
-  bottom screen), and the gear still opens Settings.
+- The power and gear chips beside the system status keep PULSE and Settings one
+  tap away, drawn in the same `111111ee` chip style as the theme's clock.
 
-Colours, faces and geometry come from the theme itself: the `dark` colour
-scheme from `colors.xml`, Mulish Light/Medium and Changa One Italic from
-`_inc/fonts` (bundled, OFL), and the gamelist proportions from
-`aspect-ratio-16-9.xml` — mirrored so the list sits on the right.
+The port is transcribed from the theme rather than eyeballed: the palette from
+`colors.xml` (the `dark-*` scheme), the geometry from `aspect-ratio-32-9.xml`
+with the `medium` font size — clock at `0.0221 0.0479`, the status pill at
+`0.9808 0.0625`, help at `0.9375`, the list column at `0.3077` of the width,
+the textlist at `0.2212 × 0.5708` with `lineSpacing 1.944` — and the faces from
+`_inc/fonts` (Mulish Light for chrome, Mulish Medium for rows, Changa One
+Italic for the wordmarks, all bundled under the OFL). The theme puts the list
+column on the left; it is mirrored to the right here and every other number is
+used exactly as the sheet gives it.
 
 ## PULSE
 

@@ -66,6 +66,17 @@ pub enum Cmd {
         /// Translucent wash painted over the image (cool/warm tint).
         tint: Option<Color>,
     },
+    /// Artwork scaled to cover the destination, cropping the long edge in the
+    /// centre. The theme's carousel and list artwork both do this, and it keeps
+    /// a portrait cover and a widescreen screenshot undistorted in the same
+    /// frame.
+    ImageCover {
+        rect: Rect,
+        radius: f32,
+        img: ImgId,
+        alpha: f32,
+        tint: Option<Color>,
+    },
     Text {
         text: String,
         x: f32,
@@ -520,6 +531,29 @@ impl<'a> Painter<'a> {
                         uv.width() * sw,
                         uv.height() * sh,
                     );
+                    paint_image(pixmap, *dst, *radius, source, src, *alpha, *tint);
+                }
+                Cmd::ImageCover {
+                    rect: dst,
+                    radius,
+                    img,
+                    alpha,
+                    tint,
+                } => {
+                    let Some(source) = self.images.get(*img) else {
+                        continue;
+                    };
+                    let sw = source.width() as f32;
+                    let sh = source.height() as f32;
+                    if sw < 1.0 || sh < 1.0 || dst.width() < 1.0 || dst.height() < 1.0 {
+                        continue;
+                    }
+                    // Cover: the scale that fills the destination, then the
+                    // largest centred source region that scale can show.
+                    let scale = (dst.width() / sw).max(dst.height() / sh);
+                    let cw = (dst.width() / scale).min(sw);
+                    let ch = (dst.height() / scale).min(sh);
+                    let src = rect((sw - cw) * 0.5, (sh - ch) * 0.5, cw, ch);
                     paint_image(pixmap, *dst, *radius, source, src, *alpha, *tint);
                 }
                 Cmd::Text {

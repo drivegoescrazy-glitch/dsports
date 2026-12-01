@@ -98,104 +98,154 @@ impl Metrics {
 
 /// Art Book Next (ES-DE Edition) palette and metrics.
 ///
-/// The values are lifted from the theme's own `colors.xml` "dark" scheme so the
-/// ported top screen reads like the source theme instead of a look-alike. Only
-/// the ES-DE screen uses this module; the CardsNX home screen keeps `Palette`.
+/// Everything here is transcribed from the theme itself: `colors.xml` (the
+/// `dark-*` scheme), `theme.xml` (views and variants) and
+/// `aspect-ratio-32-9.xml` with the `medium` font size. The 32:9 sheet is the
+/// one the launcher's 1920x520 top screen falls into, and its numbers are
+/// fractions of the screen, so they are carried over as fractions rather than
+/// re-drawn. Only the ES-DE screen reads this module; CardsNX keeps `Palette`.
 pub mod esde {
-    use super::{rgba, white};
+    use super::rgba;
     use tiny_skia::Color;
 
-    // --- system view (colors.xml: dark-screenshots …) -----------------------
-    #[allow(non_snake_case)]
-    pub fn BACKGROUND() -> Color {
+    // --- colors.xml, scheme "dark-*" ---------------------------------------
+    /// `systemBackgroundColor`.
+    pub fn SYSTEM_BACKGROUND() -> Color {
         rgba(0x00, 0x00, 0x00, 0xFF)
     }
-    #[allow(non_snake_case)]
-    pub fn ART() -> Color {
-        rgba(0xFF, 0xFF, 0xFF, 0xDD)
-    }
-    #[allow(non_snake_case)]
+    /// `systemArtColor` is `ffffffdd`: the carousel artwork sits at 87% over
+    /// black, which is how the theme dims it without a scrim.
+    pub const ART_ALPHA: f32 = 0xDD as f32 / 255.0;
+    /// `systemLogoColor`, and the system wordmark in the gamelist
+    /// (`gamelistListLogoColor` = `ffffffaa`).
     pub fn LOGO() -> Color {
         rgba(0xFF, 0xFF, 0xFF, 0xFF)
     }
-
-    // --- gamelist list variant ---------------------------------------------
-    #[allow(non_snake_case)]
-    pub fn LIST_BACKGROUND() -> Color {
-        rgba(0x22, 0x22, 0x22, 0xFF)
-    }
-    #[allow(non_snake_case)]
-    pub fn LIST_TEXT_BACKGROUND() -> Color {
-        rgba(0x11, 0x11, 0x11, 0xFF)
-    }
-    #[allow(non_snake_case)]
     pub fn LIST_LOGO() -> Color {
         rgba(0xFF, 0xFF, 0xFF, 0xAA)
     }
-    #[allow(non_snake_case)]
+    /// `gamelistListBackgroundColor` — the field the artwork sits on.
+    pub fn LIST_FIELD() -> Color {
+        rgba(0x22, 0x22, 0x22, 0xFF)
+    }
+    /// `gamelistListTextlistBackgroundColor` — the list column, and the field
+    /// of the `List: Boxart` variant, whose background is set to the same value.
+    pub fn LIST_PANEL() -> Color {
+        rgba(0x11, 0x11, 0x11, 0xFF)
+    }
     pub fn SELECTED() -> Color {
         rgba(0xFF, 0xFF, 0xFF, 0xFF)
     }
-    #[allow(non_snake_case)]
     pub fn SELECTED_BACKGROUND() -> Color {
         rgba(0x44, 0x44, 0x44, 0xFF)
     }
-    #[allow(non_snake_case)]
     pub fn UNSELECTED() -> Color {
         rgba(0xFF, 0xFF, 0xFF, 0x55)
     }
-    #[allow(non_snake_case)]
-    pub fn METADATA() -> Color {
-        rgba(0xFF, 0xFF, 0xFF, 0x88)
-    }
 
     // --- help + status ------------------------------------------------------
-    #[allow(non_snake_case)]
     pub fn HELP_BACKGROUND() -> Color {
         rgba(0x11, 0x11, 0x11, 0xEE)
     }
-    #[allow(non_snake_case)]
     pub fn HELP_TEXT() -> Color {
         rgba(0x99, 0x99, 0x99, 0xFF)
     }
-    #[allow(non_snake_case)]
-    pub fn STATUS() -> Color {
-        white(0xFF)
+    pub fn HELP_ICON() -> Color {
+        rgba(0xFF, 0xFF, 0xFF, 0xFF)
     }
-    #[allow(non_snake_case)]
+    pub fn STATUS() -> Color {
+        rgba(0xFF, 0xFF, 0xFF, 0xFF)
+    }
     pub fn STATUS_BACKGROUND() -> Color {
         rgba(0x11, 0x11, 0x11, 0xEE)
     }
 
-    // --- metrics ------------------------------------------------------------
-    // The top screen is a 1920x520 strip inside the 1920x1080 design grid, so
-    // the theme's 16:9 numbers are re-fitted to it: same proportions, the list
-    // column mirrored to the right-hand side.
-    /// Height of the strip the Art Book Next views are composed into.
-    pub const HEIGHT: f32 = 520.0;
-    /// Page margin.
-    pub const MARGIN: f32 = 72.0;
-    /// Width of the right-hand gamelist column.
-    pub const LIST_W: f32 = 640.0;
-    /// Width of the gradient that carries the artwork into the list.
-    pub const LIST_FADE: f32 = 240.0;
-    /// Game row pitch and the number of rows the list shows at once.
-    pub const ROW_H: f32 = 52.0;
-    pub const ROWS: usize = 5;
-    /// First row's top edge.
-    pub const ROW_TOP: f32 = 232.0;
-    // Fixed header targets, shared by the painter and the hit test.
-    pub const GEAR_X: f32 = 1784.0;
-    pub const POWER_X: f32 = 1700.0;
-    pub const BTN_TOP: f32 = 24.0;
-    pub const BTN_W: f32 = 64.0;
-    pub const BTN_H: f32 = 56.0;
-    /// Art source chip ("Picture" / "Box art") in the gamelist view.
-    pub const CHIP_X: f32 = 1470.0;
-    pub const CHIP_Y: f32 = 156.0;
-    pub const CHIP_W: f32 = 378.0;
-    pub const CHIP_H: f32 = 64.0;
+    // --- geometry -----------------------------------------------------------
+    // The top screen is a 1920x520 strip inside the 1920x1080 design grid.
+    pub const W: f32 = 1920.0;
+    pub const H: f32 = 520.0;
+
+    // aspect-ratio-32-9.xml, `${fontSize medium}`. The theme's own comment for
+    // each value is quoted; the reference sheet is 1706x480.
+    /// clock pos `0.02211538 0.04791667` — `23 23`.
+    pub const CLOCK_X: f32 = 42.5;
+    pub const CLOCK_Y: f32 = 24.9;
+    /// `${clockFontSize}` medium — `0.02916667`.
+    pub const CLOCK_SIZE: f32 = 15.2;
+    /// systemstatus pos `0.98076923 0.0625` (origin `1 0.5`) — `1020 30`.
+    pub const STATUS_RIGHT: f32 = 1883.1;
+    pub const STATUS_MID: f32 = 32.5;
+    /// `${systemStatusHeight}` medium — `0.04166667`.
+    pub const STATUS_H: f32 = 32.0;
+    /// `backgroundCornerRadius` 0.01 (theme.xml) of the screen height.
+    pub const RADIUS: f32 = 5.2;
+    /// `backgroundHorizontalPadding` `0.0041032` — 7.
+    pub const PAD_X: f32 = 7.9;
+    /// `backgroundVerticalPadding` `0.01666667` — 8.
+    pub const PAD_Y: f32 = 8.7;
+
+    /// `${helpsystemFontSize}` medium `0.04583333` × `entryRelativeScale` 0.7.
+    pub const HELP_SIZE: f32 = 16.7;
+    /// `backgroundHorizontalPadding` `0.0058617` — 10.
+    pub const HELP_PAD_X: f32 = 11.3;
+    /// `backgroundVerticalPadding` `0.01458333` — 7.
+    pub const HELP_PAD_Y: f32 = 7.9;
+    /// `entrySpacing` `0.007034` — 12.
+    pub const HELP_GAP: f32 = 13.5;
+    /// `iconTextSpacing` `0.0029308` — 5.
+    pub const HELP_ICON_GAP: f32 = 5.6;
+    /// Both help systems anchor at `0.9375` of the screen height — `450`.
+    pub const HELP_BOTTOM: f32 = 487.5;
+    /// The gamelist help sits at `0.03365385` — `35`.
+    pub const HELP_LEFT: f32 = 64.6;
+
+    // System view: the carousel. `itemSize 1 1` with the theme's own artwork,
+    // which ships as 454x1080 portraits, so a tile is that portrait at the full
+    // height of the screen. `maxItemCount 11` on the 32:9 sheet.
+    pub const TILE_W: f32 = 218.7;
+    pub const TILE_SPAN: i32 = 5;
+    /// system-logo `maxSize 0.5 0.3`.
+    pub const LOGO_MAX_W: f32 = 960.0;
+    pub const LOGO_MAX_H: f32 = 156.0;
+    /// The theme ships its systems as SVG lockups; this is the size the
+    /// stand-in wordmark is set at, with `LOGO_MAX_W` as the ceiling.
+    pub const LOGO_SIZE: f32 = 92.0;
+
+    // Gamelist view (`gamelist-list-screenshot-marquee` /
+    // `gamelist-list-cover`), mirrored so the list keeps the right-hand side.
+    /// `gamelist-background` size `0.30769231 1` — `320 480`.
+    pub const PANEL_W: f32 = 590.8;
+    pub const PANEL_X: f32 = W - PANEL_W;
+    /// textlist pos `0.03365385 0.26041667` — `35 125`; mirrored.
+    pub const LIST_X: f32 = 1430.8;
+    pub const LIST_TOP: f32 = 135.4;
+    /// textlist size `0.22115385 0.57083333` — `230 274`.
+    pub const LIST_W: f32 = 424.6;
+    pub const LIST_H: f32 = 296.8;
+    /// `${gamelistFontSize}` medium `0.0375` and `lineSpacing` `1.94444444`.
+    pub const ROW_SIZE: f32 = 19.5;
+    pub const ROW_H: f32 = 37.9;
+    /// Whole rows that fit inside the theme's textlist box.
+    pub const ROWS: usize = 7;
+    /// logo pos `0.15384615 0.13020833` (origin `0.5 0.5`) — `160 62.5`,
+    /// `maxSize 0.22115385 0.10416667` — `230 50`; mirrored.
+    pub const LOGO_CX: f32 = 1624.6;
+    pub const LOGO_CY: f32 = 67.7;
+    pub const LOGO_W: f32 = 424.6;
+    pub const LOGO_H: f32 = 54.2;
+    pub const LOGO_LIST_SIZE: f32 = 46.0;
+    /// game-art pos `0.65384615 0.5`, `cropSize 0.69230769 1` — the artwork
+    /// owns everything the list does not; `imageMaxSize
+    /// 0.54279015 0.86458333` is the cover that fits inside it, `imageCornerRadius
+    /// 0.005`.
+    pub const ART_AREA_W: f32 = 1329.2;
+    pub const ART_CX: f32 = ART_AREA_W * 0.5;
+    pub const ART_MAX_H: f32 = 449.6;
+    pub const ART_RADIUS: f32 = 2.6;
+    /// Right margin of the panel's chrome, mirrored from `0.03365385` — `35`.
+    pub const CHIP_RIGHT: f32 = 1855.4;
 }
+
 
 // The CardsNX source (projects/cards/src/CardsActivity.cpp) lays out on
 // 1280x720. This port works in 1920x1080, so every number below is the source

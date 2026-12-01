@@ -153,7 +153,7 @@ pub fn build_layer(state: &State, key: LayerKey, w: u32, h: u32, images: &Images
                 return None;
             }
             let mut cmds = Vec::with_capacity(8);
-            crate::esde::backdrop(&mut cmds, &ctx, art, app.seed, mode);
+            crate::esde::backdrop(&mut cmds, &ctx, art, app.seed, mode, state.esde_open);
             Painter::new(images).paint(&mut pixmap, &cmds);
             Some(pixmap)
         }

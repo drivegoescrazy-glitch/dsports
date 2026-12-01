@@ -126,6 +126,7 @@ fn main() {
     state.scroll = 1.0;
     if esde_box {
         state.esde_art = [nxs::model::ArtMode::BoxArt; 4];
+        esde_games = true;
     }
     if esde {
         state.esde = true;

@@ -103,6 +103,8 @@ pub struct FrameArt {
     pub esde: bool,
     /// Which ES-DE composition the artwork is drawn in.
     pub art_mode: model::ArtMode,
+    /// True inside a system's gamelist, where the artwork layer exists at all.
+    pub gamelist: bool,
 }
 
 /// Layout produced under the engine lock; everything else happens outside it,
@@ -174,7 +176,7 @@ impl Backdrop {
         let ctx = Ctx::new(w as f32, h as f32);
         let mut cmds = Vec::with_capacity(8);
         if art.esde {
-            esde::backdrop(&mut cmds, &ctx, art.art, art.seed, art.art_mode);
+            esde::backdrop(&mut cmds, &ctx, art.art, art.seed, art.art_mode, art.gamelist);
         } else {
             home::backdrop(&mut cmds, &ctx, art.art, art.seed);
         }
@@ -238,6 +240,7 @@ pub fn plan(state: &State, width: u32, height: u32, images: std::sync::Arc<Image
                 seed,
                 esde: true,
                 art_mode: esde::art_mode(state),
+                gamelist: state.esde_open,
             });
         }
         return FramePlan {
@@ -269,6 +272,7 @@ pub fn plan(state: &State, width: u32, height: u32, images: std::sync::Arc<Image
             seed: a.seed,
             esde: false,
             art_mode: model::ArtMode::Picture,
+            gamelist: false,
         });
         if frac > 0.002 {
             if let Some(next) = visible.get(i0 + 1) {
@@ -278,6 +282,7 @@ pub fn plan(state: &State, width: u32, height: u32, images: std::sync::Arc<Image
                     seed: a.seed,
                     esde: false,
                     art_mode: model::ArtMode::Picture,
+                    gamelist: false,
                 });
             }
         }
@@ -384,7 +389,15 @@ pub fn chrome_hash(state: &State) -> u64 {
     for mode in state.esde_art {
         (mode as u8).hash(&mut hasher);
     }
-    // Refresh the selected game's panel art when custom media is replaced.
+    // Refresh the panel art when custom media is replaced — and, for the ES-DE
+    // carousel, every app's art, because a tile shows the first game of its
+    // system rather than the selected one.
+    if state.esde {
+        for app in &state.apps {
+            app.hero.hash(&mut hasher);
+            app.boxart.hash(&mut hasher);
+        }
+    }
     if let Some(app) = state.apps.get(state.selected) {
         app.boxart.hash(&mut hasher);
         app.hero.hash(&mut hasher);

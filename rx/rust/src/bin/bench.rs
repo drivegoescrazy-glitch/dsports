@@ -89,7 +89,7 @@ fn main() {
                 None => "RoundRect stroke",
             },
             Cmd::Circle { .. } => "Circle",
-            Cmd::Image { .. } => "Image",
+            Cmd::Image { .. } | Cmd::ImageCover { .. } => "Image",
             Cmd::Text { .. } => "Text",
             Cmd::Label { .. } => "Label",
             Cmd::Line { .. } => "Line",

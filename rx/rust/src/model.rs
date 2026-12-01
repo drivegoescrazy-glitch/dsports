@@ -530,16 +530,20 @@ impl State {
                 Outcome::None
             }
             Hit::System(index) => {
-                if index != self.esde_system {
+                // The carousel works like the theme's: a side tile brings that
+                // system to the centre, the centred tile opens it.
+                if index == self.esde_system {
+                    self.esde_open_system();
+                    self.sync_page_to_esde();
+                } else {
                     self.esde_system = index;
                     if let Some(first) = self.esde_games().first().copied() {
                         self.selected = first;
                     }
                     self.esde_scroll = 0.0;
                     self.esde_target = 0.0;
+                    self.sync_page_to_esde();
                 }
-                self.esde_open_system();
-                self.sync_page_to_esde();
                 Outcome::None
             }
             Hit::Row(index) => {
@@ -1085,12 +1089,15 @@ mod esde_tests {
         let mut state = esde_state();
         state.esde_open = true;
         state.selected = state.esde_games()[0];
-        for _ in 0..6 {
+        let rows = crate::theme::esde::ROWS;
+        let steps = rows + 1;
+        for _ in 0..steps {
             state.esde_step(1);
         }
         let games = state.esde_games();
-        assert_eq!(state.selected, games[6]);
-        // Six rows down means the window has scrolled even before it settles.
+        assert_eq!(state.selected, games[steps]);
+        // Past the last visible row the window has scrolled, even before it
+        // settles.
         assert!((state.esde_target - 2.0).abs() < 0.01);
         state.esde_step(-8);
         assert_eq!(state.selected, games[0]);
