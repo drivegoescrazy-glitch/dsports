@@ -237,6 +237,32 @@ mod card_texture_tests {
     }
 
     #[test]
+    fn esde_scene_is_one_artwork_layer_and_one_static_layer() {
+        use crate::scene::{Images, Painter};
+        let mut state = State::new(demo_apps());
+        state.esde = true;
+        state.selected = 0;
+        let mut images = Images::new();
+        let art = images.push(tiny_skia::Pixmap::new(8, 8).unwrap());
+        state.apps[0].hero = art;
+        state.apps[0].boxart = art;
+
+        let scene = super::scene(&state);
+        assert!(scene.cards.is_empty(), "ES-DE has no card row");
+        assert!(scene.rims.is_empty());
+        assert_eq!(scene.bg.len(), 1);
+
+        // Both layers the renderer would upload must build from this state.
+        let key = super::bg_key(&state, 0);
+        assert!(matches!(key, LayerKey::EsdeBg(_, _, _)));
+        let backdrop = super::build_layer(&state, key, 960, 540, &images).expect("backdrop layer");
+        assert_eq!(backdrop.width(), 960);
+        let chrome = super::build_layer(&state, scene.chrome, 960, 540, &images).expect("chrome layer");
+        assert_eq!(chrome.width(), 960);
+        let _ = Painter::new(&images);
+    }
+
+    #[test]
     fn backdrop_cache_key_changes_when_art_changes() {
         let mut state = State::new(demo_apps());
         state.apps[0].boxart = ImgId::Index(4);
